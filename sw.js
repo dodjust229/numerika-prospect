@@ -1,4 +1,4 @@
-const CACHE = 'numerika-prospect-v1';
+const CACHE = 'numerika-prospect-v2';
 const SHELL = ['./', './index.html', './app.css', './app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './data/immobilier-grand-cotonou.json', './modele-import-prospects.csv'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

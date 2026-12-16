@@ -197,12 +197,14 @@ function nextLine(p) {
   return `<span class="due ${late ? 'late' : ''}">${late ? '⚠ ' : ''}${kind} ${fmtWhen(p.nextAt)}</span>`;
 }
 
+function mapsUrl(v) { const m = String(v || '').match(/https?:\/\/[^\s;]+/); return m ? m[0] : ''; }
 function viewToday() {
   const now = new Date(), today = dayKey(now);
   const open = S.prospects.filter(p => !CLOSED.includes(p.status));
   const withNext = open.filter(p => p.nextAt);
   const late = withNext.filter(p => new Date(p.nextAt) < now && p.nextType !== 'rdv').sort((a, b) => a.nextAt.localeCompare(b.nextAt));
   const todayCb = withNext.filter(p => p.nextType !== 'rdv' && dayKey(new Date(p.nextAt)) === today && new Date(p.nextAt) >= now).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
+  const soon = withNext.filter(p => p.nextType !== 'rdv' && dayKey(new Date(p.nextAt)) > today).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
   const rdvs = S.prospects.filter(p => p.nextType === 'rdv' && p.nextAt && new Date(p.nextAt) >= new Date(now - 6 * 36e5)).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
   const prio = { A: 0, B: 1, C: 2 };
   const fresh = S.prospects.filter(p => p.status === 'nouveau').sort((a, b) => (prio[a.priority] ?? 3) - (prio[b.priority] ?? 3) || a.num - b.num);
@@ -223,7 +225,7 @@ function viewToday() {
   return `<div class="card hero">
       <div class="sub">${hello} · ${now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <div class="big">${late.length + todayCb.length ? (late.length + todayCb.length) + ' rappel' + (late.length + todayCb.length > 1 ? 's' : '') + ' à faire' : 'Aucun rappel en attente'}</div>
-      <div class="sub">${rdvs.length ? rdvs.length + ' rendez-vous à venir · ' : ''}${fresh.length} prospect${fresh.length > 1 ? 's' : ''} pas encore appelé${fresh.length > 1 ? 's' : ''}</div>
+      <div class="sub">${soon.length ? soon.length + ' rappel' + (soon.length > 1 ? 's' : '') + ' les prochains jours · ' : ''}${rdvs.length ? rdvs.length + ' rendez-vous à venir · ' : ''}${fresh.length} prospect${fresh.length > 1 ? 's' : ''} pas encore appelé${fresh.length > 1 ? 's' : ''}</div>
       <div class="kpis">
         <div class="kpi"><b>${callsToday}</b><small>Appels du jour</small></div>
         <div class="kpi"><b style="color:var(--red)">${late.length}</b><small>En retard</small></div>
@@ -233,6 +235,7 @@ function viewToday() {
     ${late.length ? sec('En retard', late, '') : ''}
     ${sec("À rappeler aujourd'hui", todayCb, 'Rien de prévu pour le reste de la journée.')}
     ${sec('Rendez-vous', rdvs, 'Aucun rendez-vous programmé.')}
+    ${soon.length ? sec('Rappels des prochains jours', soon.slice(0, 10), '') : ''}
     <h2>À appeler ensuite<span class="count">${fresh.length}</span></h2>
     ${fresh.length ? `<div class="list">${fresh.slice(0, 8).map(p => prospectCard(p, p.priority ? `<span class="badge b-nouveau">Priorité ${esc(p.priority)}</span>` : '')).join('')}</div>
       ${fresh.length > 8 ? `<button class="btn block ghost" style="margin-top:10px" data-goto="list" data-status="nouveau">Voir les ${fresh.length} nouveaux</button>` : ''}`
@@ -450,7 +453,7 @@ function openProspect(id) {
     ${p.notes ? `<div class="card" style="margin-top:12px;padding:12px"><div class="note" style="font-weight:700;margin-bottom:4px">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(p.notes)}</div></div>` : ''}
     ${info.length ? `<dl class="kv">${info.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${p.intro ? `<details class="more"><summary>Message d'introduction prévu</summary><div style="margin-top:8px;font-size:14px;white-space:pre-wrap">${esc(p.intro)}</div></details>` : ''}
-    ${p.maps ? `<a class="btn block ghost" style="margin-top:10px" href="${esc(p.maps)}" target="_blank" rel="noopener">Ouvrir la fiche Google Maps</a>` : ''}
+    ${mapsUrl(p.maps) ? `<a class="btn block ghost" style="margin-top:10px" href="${esc(mapsUrl(p.maps))}" target="_blank" rel="noopener">Ouvrir la fiche Google Maps</a>` : ''}
     <h2>Historique<span class="count">${calls.length}</span></h2>
     ${calls.length ? `<div class="timeline">${calls.map(c => `<div class="tl"><div class="when">${fmtWhen(c.at)} · ${CHANNELS[c.channel] || ''}${c.phone ? ' · ' + fmtPhone(c.phone) : ''}</div>
       <div class="what">${esc(OUT[c.outcome]?.label || c.outcome)}${c.nextAt ? ` <span class="note">→ ${c.outcome === 'rdv' ? 'RDV' : 'rappel'} ${fmtWhen(c.nextAt)}</span>` : ''}</div>
@@ -782,6 +785,7 @@ window.addEventListener('online', netLabel); window.addEventListener('offline', 
   await loadAll();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   netLabel();
+  window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (['today', 'list', 'who', 'stats', 'data'].includes(t)) { S.tab = t; render(); } });
   const hash = location.hash.slice(1); if (['today', 'list', 'who', 'stats', 'data'].includes(hash)) S.tab = hash;
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
