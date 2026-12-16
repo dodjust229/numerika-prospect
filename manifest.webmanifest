@@ -1,0 +1,21 @@
+{
+  "name": "Numérika Prospect · Suivi d'appels",
+  "short_name": "Prospects",
+  "description": "Suivi des appels de prospection, hors connexion.",
+  "lang": "fr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070a12",
+  "theme_color": "#0b0f1a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Qui m'appelle ?", "url": "./index.html#who", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Rappels du jour", "url": "./index.html#today", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

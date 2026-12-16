@@ -1,0 +1,788 @@
+/* Numérika Prospect — suivi d'appels hors connexion. Données : IndexedDB, sur le téléphone uniquement. */
+'use strict';
+
+/* ---------- Constantes ---------- */
+const STATUS = {
+  nouveau:      { label: 'Nouveau',          cls: 'b-nouveau' },
+  pasjoint:     { label: 'Pas joint',        cls: 'b-pasjoint' },
+  rappeler:     { label: 'À rappeler',       cls: 'b-rappeler' },
+  interesse:    { label: 'Intéressé',        cls: 'b-interesse' },
+  grille:       { label: 'Grille envoyée',   cls: 'b-grille' },
+  rdv:          { label: 'Rendez-vous',      cls: 'b-rdv' },
+  client:       { label: 'Client',           cls: 'b-client' },
+  equipe:       { label: 'Déjà équipé',      cls: 'b-equipe' },
+  pasinteresse: { label: 'Pas intéressé',    cls: 'b-pasinteresse' },
+  invalide:     { label: 'Numéro invalide',  cls: 'b-invalide' }
+};
+const CLOSED = ['client', 'equipe', 'pasinteresse', 'invalide'];
+const OUTCOMES = [
+  { k: 'pasrepondu',   label: 'Pas répondu',      sub: 'Sonne sans réponse',  status: 'pasjoint',     needs: 'opt' },
+  { k: 'rappeler',     label: 'À rappeler',       sub: 'Date et heure',       status: 'rappeler',     needs: 'callback' },
+  { k: 'interesse',    label: 'Intéressé',        sub: 'Veut en savoir plus', status: 'interesse',    needs: 'opt' },
+  { k: 'grille',       label: 'Grille envoyée',   sub: 'Attend son retour',   status: 'grille',       needs: 'opt' },
+  { k: 'rdv',          label: 'Rendez-vous',      sub: 'Date et lieu',        status: 'rdv',          needs: 'rdv' },
+  { k: 'equipe',       label: 'A déjà un site',   sub: 'Ou une équipe',       status: 'equipe' },
+  { k: 'pasinteresse', label: 'Pas intéressé',    sub: 'Ne pas insister',     status: 'pasinteresse' },
+  { k: 'invalide',     label: 'Mauvais numéro',   sub: 'Hors service',        status: 'invalide' },
+  { k: 'client',       label: 'Client gagné',     sub: 'Devis accepté',       status: 'client' },
+  { k: 'note',         label: 'Simple note',      sub: 'Sans changer le statut', status: null, needs: 'opt' }
+];
+const OUT = Object.fromEntries(OUTCOMES.map(o => [o.k, o]));
+const CHANNELS = { sortant: "J'ai appelé", entrant: "Il m'a rappelé", whatsapp: 'WhatsApp' };
+const QUICK_NOTES = ['Parler au responsable', 'Rappeler après 15 h', 'Envoyer la grille sur WhatsApp', 'Veut voir des exemples', 'Budget serré', 'Occupé, rappeler', 'A demandé un devis', 'Site en maintenance'];
+const DEFAULT_DOMAINS = ['Immobilier', "Salles d'événements", 'Restauration', 'Commerce', 'Santé', 'Éducation', 'Autre'];
+const PRELOADS = [{ file: 'data/immobilier-grand-cotonou.json', label: 'Immobilier · Grand Cotonou (23 agences)' }];
+
+/* ---------- IndexedDB ---------- */
+let db;
+function openDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('numerika-prospect', 1);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      d.createObjectStore('prospects', { keyPath: 'id' });
+      const c = d.createObjectStore('calls', { keyPath: 'id' });
+      c.createIndex('prospectId', 'prospectId');
+      d.createObjectStore('meta', { keyPath: 'key' });
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+function tx(store, mode, fn) {
+  return new Promise((res, rej) => {
+    const t = db.transaction(store, mode);
+    const out = fn(t.objectStore(store));
+    t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
+    t.onerror = () => rej(t.error);
+  });
+}
+const getAll = s => tx(s, 'readonly', st => st.getAll());
+const put = (s, v) => tx(s, 'readwrite', st => st.put(v));
+const del = (s, k) => tx(s, 'readwrite', st => st.delete(k));
+function putMany(s, arr) { return tx(s, 'readwrite', st => { arr.forEach(v => st.put(v)); }); }
+
+/* ---------- État ---------- */
+const S = { prospects: [], calls: [], domains: [...DEFAULT_DOMAINS], seq: 0, lastBackup: null,
+  tab: 'today', listDomain: 'Tous', listStatus: 'tous', listQuery: '', listSort: 'num', whoQuery: '' };
+async function loadAll() {
+  S.prospects = await getAll('prospects');
+  S.calls = await getAll('calls');
+  const meta = await getAll('meta');
+  const m = Object.fromEntries(meta.map(x => [x.key, x.value]));
+  if (m.domains) S.domains = m.domains;
+  S.seq = m.seq || S.prospects.reduce((a, p) => Math.max(a, p.num || 0), 0);
+  S.lastBackup = m.lastBackup || null;
+}
+const saveMeta = (key, value) => put('meta', { key, value });
+async function saveDomains() { await saveMeta('domains', S.domains); }
+function ensureDomain(d) { if (d && !S.domains.includes(d)) { S.domains.push(d); saveDomains(); } }
+async function nextNum(wanted) {
+  const used = new Set(S.prospects.map(p => p.num));
+  let n = (wanted && !used.has(wanted)) ? wanted : S.seq + 1;
+  while (used.has(n)) n++;
+  S.seq = Math.max(S.seq, n);
+  await saveMeta('seq', S.seq);
+  return n;
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+/* ---------- Téléphones (Bénin : 10 chiffres « 01 XX XX XX XX », indicatif +229) ---------- */
+function normPhone(raw) {
+  const s = String(raw).trim();
+  let d = s.replace(/\D/g, '');
+  if (!d) return '';
+  const intl = s.startsWith('+') || s.startsWith('00');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (intl || d.length > 10) {
+    if (d.startsWith('229')) d = d.slice(3); else return '+' + d;
+  }
+  if (d.length === 8) d = '01' + d;
+  return d;
+}
+function extractPhones(txt) {
+  const out = [];
+  const re = /\+?\d[\d\s.\-()]{6,}\d/g;
+  let m;
+  while ((m = re.exec(String(txt || '')))) {
+    const n = normPhone(m[0].replace(/[()]/g, ' '));
+    const ok = n.startsWith('+') ? n.length >= 10 : n.length === 10;
+    if (ok && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+const isBj = n => !n.startsWith('+');
+const fmtPhone = n => isBj(n) ? n.replace(/(\d{2})(?=\d)/g, '$1 ') : n;
+const telHref = n => 'tel:' + (isBj(n) ? '+229' + n : n);
+const waHref = n => 'https://wa.me/' + (isBj(n) ? '229' + n : n.replace(/\D/g, ''));
+const vcfTel = n => isBj(n) ? '+229' + n : n;
+function phoneKey(n) { const d = n.replace(/\D/g, ''); return isBj(n) ? d.slice(-8) : d.slice(-9); }
+function queryDigits(q) {
+  let d = String(q).replace(/\D/g, '');
+  if (d.startsWith('00229')) d = d.slice(5); else if (d.startsWith('229') && d.length > 10) d = d.slice(3);
+  return d;
+}
+function matchPhone(p, q) {
+  const qd = queryDigits(q);
+  if (qd.length < 3) return false;
+  return (p.phones || []).some(n => {
+    const d = n.replace(/\D/g, '');
+    return d.includes(qd) || (qd.length >= 8 && d.endsWith(qd.slice(-8)));
+  });
+}
+
+/* ---------- Utilitaires ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+function localISO(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+const dayKey = d => localISO(d).slice(0, 10);
+function fmtWhen(iso, withDay = true) {
+  if (!iso) return '';
+  const d = new Date(iso), now = new Date();
+  const t = `${d.getHours()} h ${pad(d.getMinutes())}`;
+  const diff = Math.round((new Date(dayKey(d)) - new Date(dayKey(now))) / 864e5);
+  if (diff === 0) return "Aujourd'hui " + t;
+  if (diff === -1) return 'Hier ' + t;
+  if (diff === 1) return 'Demain ' + t;
+  if (!withDay) return t;
+  return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + t;
+}
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
+function badge(st) { const s = STATUS[st] || STATUS.nouveau; return `<span class="badge ${s.cls}">${s.label}</span>`; }
+function callsOf(id) { return S.calls.filter(c => c.prospectId === id).sort((a, b) => b.at.localeCompare(a.at)); }
+const byId = id => S.prospects.find(p => p.id === id);
+function download(name, text, type) {
+  const blob = new Blob([text], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function shareFile(name, text, type) {
+  const f = new File([text], name, { type });
+  if (navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f], title: name }); return true; } catch (e) { return false; }
+  }
+  download(name, text, type); return true;
+}
+const stamp = () => localISO(new Date()).replace('T', '_').replace(':', 'h');
+
+/* ---------- Rendu principal ---------- */
+function render() {
+  document.querySelectorAll('.bottom button').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
+  const v = $('#view');
+  if (S.tab === 'today') v.innerHTML = viewToday();
+  else if (S.tab === 'list') v.innerHTML = viewList();
+  else if (S.tab === 'who') v.innerHTML = viewWho();
+  else if (S.tab === 'stats') v.innerHTML = viewStats();
+  else v.innerHTML = viewData();
+  bindView();
+}
+function prospectCard(p, extra = '') {
+  const last = p.lastSummary ? esc(p.lastSummary) : (p.problem ? esc(p.problem) : '');
+  const due = p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : '';
+  return `<div class="card pros" data-open="${p.id}">
+    <div class="num">${p.num}</div>
+    <div class="main">
+      <div class="name">${esc(p.name)}</div>
+      <div class="meta">${esc(p.domain)}${p.city ? ' · ' + esc(p.city) : ''}${p.phones && p.phones[0] ? ' · ' + fmtPhone(p.phones[0]) : ''}</div>
+      <div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${badge(p.status)} ${due}${extra}</div>
+      ${last ? `<div class="last">${last}</div>` : ''}
+    </div></div>`;
+}
+function nextLine(p) {
+  const late = new Date(p.nextAt) < new Date();
+  const kind = p.nextType === 'rdv' ? 'RDV' : 'Rappel';
+  return `<span class="due ${late ? 'late' : ''}">${late ? '⚠ ' : ''}${kind} ${fmtWhen(p.nextAt)}</span>`;
+}
+
+function viewToday() {
+  const now = new Date(), today = dayKey(now);
+  const open = S.prospects.filter(p => !CLOSED.includes(p.status));
+  const withNext = open.filter(p => p.nextAt);
+  const late = withNext.filter(p => new Date(p.nextAt) < now && p.nextType !== 'rdv').sort((a, b) => a.nextAt.localeCompare(b.nextAt));
+  const todayCb = withNext.filter(p => p.nextType !== 'rdv' && dayKey(new Date(p.nextAt)) === today && new Date(p.nextAt) >= now).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
+  const rdvs = S.prospects.filter(p => p.nextType === 'rdv' && p.nextAt && new Date(p.nextAt) >= new Date(now - 6 * 36e5)).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
+  const prio = { A: 0, B: 1, C: 2 };
+  const fresh = S.prospects.filter(p => p.status === 'nouveau').sort((a, b) => (prio[a.priority] ?? 3) - (prio[b.priority] ?? 3) || a.num - b.num);
+  const callsToday = S.calls.filter(c => c.at.slice(0, 10) === today && c.outcome !== 'note').length;
+  const hot = S.prospects.filter(p => ['interesse', 'grille', 'rdv'].includes(p.status)).length;
+  const h = now.getHours();
+  const hello = h < 12 ? 'Bonjour Kevin' : h < 18 ? 'Bon après-midi Kevin' : 'Bonsoir Kevin';
+  if (!S.prospects.length) {
+    return `<div class="card hero"><div class="sub">${hello}</div><div class="big">Aucun prospect pour l'instant</div>
+      <div class="sub">Charge ta liste d'agences immobilières ou importe un fichier pour commencer.</div>
+      <div class="sec-actions" style="margin-top:14px">
+        <button class="btn primary block" data-preload="0">Charger les 23 agences de Grand Cotonou</button>
+        <button class="btn block" data-act="import">Importer un fichier CSV ou JSON</button>
+      </div></div>`;
+  }
+  const sec = (title, arr, empty) => `<h2>${title}<span class="count">${arr.length}</span></h2>` +
+    (arr.length ? `<div class="list">${arr.map(p => prospectCard(p)).join('')}</div>` : `<div class="empty">${empty}</div>`);
+  return `<div class="card hero">
+      <div class="sub">${hello} · ${now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+      <div class="big">${late.length + todayCb.length ? (late.length + todayCb.length) + ' rappel' + (late.length + todayCb.length > 1 ? 's' : '') + ' à faire' : 'Aucun rappel en attente'}</div>
+      <div class="sub">${rdvs.length ? rdvs.length + ' rendez-vous à venir · ' : ''}${fresh.length} prospect${fresh.length > 1 ? 's' : ''} pas encore appelé${fresh.length > 1 ? 's' : ''}</div>
+      <div class="kpis">
+        <div class="kpi"><b>${callsToday}</b><small>Appels du jour</small></div>
+        <div class="kpi"><b style="color:var(--red)">${late.length}</b><small>En retard</small></div>
+        <div class="kpi"><b style="color:var(--violet)">${rdvs.length}</b><small>RDV</small></div>
+        <div class="kpi"><b style="color:var(--teal)">${hot}</b><small>Chauds</small></div>
+      </div></div>
+    ${late.length ? sec('En retard', late, '') : ''}
+    ${sec("À rappeler aujourd'hui", todayCb, 'Rien de prévu pour le reste de la journée.')}
+    ${sec('Rendez-vous', rdvs, 'Aucun rendez-vous programmé.')}
+    <h2>À appeler ensuite<span class="count">${fresh.length}</span></h2>
+    ${fresh.length ? `<div class="list">${fresh.slice(0, 8).map(p => prospectCard(p, p.priority ? `<span class="badge b-nouveau">Priorité ${esc(p.priority)}</span>` : '')).join('')}</div>
+      ${fresh.length > 8 ? `<button class="btn block ghost" style="margin-top:10px" data-goto="list" data-status="nouveau">Voir les ${fresh.length} nouveaux</button>` : ''}`
+      : '<div class="empty">Tous tes prospects ont été appelés au moins une fois.</div>'}`;
+}
+
+function filteredList() {
+  const q = S.listQuery.trim().toLowerCase();
+  let arr = S.prospects.filter(p =>
+    (S.listDomain === 'Tous' || p.domain === S.listDomain) &&
+    (S.listStatus === 'tous' || (S.listStatus === 'ouverts' ? !CLOSED.includes(p.status) : p.status === S.listStatus)) &&
+    (!q || matchPhone(p, q) || [p.name, p.city, p.notes, p.lastSummary, String(p.num)].some(x => String(x || '').toLowerCase().includes(q))));
+  const prio = { A: 0, B: 1, C: 2 };
+  const sorts = {
+    num: (a, b) => a.num - b.num,
+    recent: (a, b) => (b.lastCallAt || '').localeCompare(a.lastCallAt || '') || a.num - b.num,
+    next: (a, b) => (a.nextAt || '9999').localeCompare(b.nextAt || '9999'),
+    prio: (a, b) => (prio[a.priority] ?? 3) - (prio[b.priority] ?? 3) || a.num - b.num,
+    name: (a, b) => a.name.localeCompare(b.name, 'fr')
+  };
+  return arr.sort(sorts[S.listSort] || sorts.num);
+}
+function viewList() {
+  const doms = ['Tous', ...S.domains.filter(d => S.prospects.some(p => p.domain === d))];
+  const cnt = d => d === 'Tous' ? S.prospects.length : S.prospects.filter(p => p.domain === d).length;
+  const sts = [['tous', 'Tous'], ['ouverts', 'En cours'], ...Object.entries(STATUS).map(([k, v]) => [k, v.label])];
+  const arr = filteredList();
+  return `<div class="search"><span>🔎</span><input id="listQ" type="search" placeholder="Nom, numéro, ville, note…" value="${esc(S.listQuery)}"></div>
+    <div class="chips">${doms.map(d => `<button class="chip ${S.listDomain === d ? 'on' : ''}" data-dom="${esc(d)}">${esc(d)} · ${cnt(d)}</button>`).join('')}</div>
+    <div class="chips">${sts.map(([k, l]) => `<button class="chip sm ${S.listStatus === k ? 'on' : ''}" data-st="${k}">${l}</button>`).join('')}</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 2px 10px">
+      <span class="note">${arr.length} prospect${arr.length > 1 ? 's' : ''}</span>
+      <select id="listSort" class="chip sm" style="background:var(--card)">
+        ${[['num', 'Par n° de fiche'], ['next', 'Prochain rappel'], ['recent', 'Dernier appel'], ['prio', 'Priorité'], ['name', 'Nom A→Z']].map(([k, l]) => `<option value="${k}" ${S.listSort === k ? 'selected' : ''}>${l}</option>`).join('')}
+      </select></div>
+    <div class="list">${arr.map(p => prospectCard(p)).join('') || '<div class="empty">Aucun prospect ne correspond.</div>'}</div>`;
+}
+
+function viewWho() {
+  return `<div class="card who-box">
+      <label for="whoQ">Tape ou colle le numéro qui t'appelle (même seulement les derniers chiffres)</label>
+      <input id="whoQ" class="who-input" inputmode="tel" autocomplete="off" placeholder="97 88 81 67" value="${esc(S.whoQuery)}">
+      <div class="row" style="margin-top:10px">
+        <button class="btn" data-act="paste">📋 Coller</button>
+        <button class="btn" data-act="clearwho">Effacer</button>
+      </div>
+      <div class="hint">L'app ne peut pas lire ton journal d'appels : copie le numéro depuis ton téléphone, puis colle-le ici. Pour voir le nom directement à l'écran quand il sonne, ajoute tes prospects à tes contacts (onglet Données).</div>
+    </div>
+    <div id="whoRes">${whoResults()}</div>`;
+}
+function whoResults() {
+  const q = S.whoQuery;
+  const qd = queryDigits(q);
+  if (qd.length < 3) return `<div class="empty">Dès 3 chiffres, je te montre l'entreprise.</div>`;
+  const hits = S.prospects.filter(p => matchPhone(p, q));
+  if (!hits.length) {
+    return `<div class="card" style="margin-top:14px"><div class="sh-title" style="font-size:17px">Numéro inconnu</div>
+      <div class="note">Aucun prospect n'a ce numéro dans ta liste.</div>
+      ${qd.length >= 8 ? `<button class="btn primary block" style="margin-top:12px" data-act="newfrom">Créer une fiche avec ce numéro</button>` : ''}</div>`;
+  }
+  return `<h2>${hits.length === 1 ? "C'est ce prospect" : hits.length + ' prospects possibles'}</h2><div class="list">` + hits.map(p => {
+    const c = callsOf(p.id)[0];
+    return `<div class="card match">
+      <div style="display:flex;gap:12px;align-items:center"><div class="num">${p.num}</div>
+        <div style="flex:1;min-width:0"><div class="sh-title" style="font-size:19px;margin:0">${esc(p.name)}</div>
+        <div class="note">${esc(p.domain)}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
+      <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}</div>
+      ${c ? `<div class="last" style="margin-top:8px;color:#d3daea"><b>Dernier échange (${fmtWhen(c.at)}) :</b> ${esc(OUT[c.outcome]?.label || '')}${c.summary ? ' · ' + esc(c.summary) : ''}</div>`
+          : `<div class="note" style="margin-top:8px">Jamais appelé.${p.problem ? ' Point à soulever : ' + esc(p.problem) : ''}</div>`}
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" data-log="${p.id}" data-channel="entrant">Noter cet appel</button>
+        <button class="btn" data-open="${p.id}">Voir la fiche</button>
+      </div></div>`;
+  }).join('') + '</div>';
+}
+
+function viewStats() {
+  if (!S.prospects.length) return '<div class="empty">Les statistiques apparaîtront après tes premiers appels.</div>';
+  const total = S.prospects.length;
+  const calls = S.calls.filter(c => c.outcome !== 'note');
+  const reached = calls.filter(c => !['pasrepondu', 'invalide'].includes(c.outcome)).length;
+  const contacted = S.prospects.filter(p => p.status !== 'nouveau').length;
+  const days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return dayKey(d); });
+  const perDay = days.map(d => calls.filter(c => c.at.slice(0, 10) === d).length);
+  const maxDay = Math.max(1, ...perDay);
+  const stRows = Object.entries(STATUS).map(([k, v]) => [v.label, S.prospects.filter(p => p.status === k).length, v.cls]).filter(r => r[1]);
+  const doms = S.domains.filter(d => S.prospects.some(p => p.domain === d));
+  const pct = (a, b) => b ? Math.round(a / b * 100) + ' %' : '—';
+  return `<div class="card hero"><div class="sub">Vue d'ensemble</div>
+      <div class="kpis">
+        <div class="kpi"><b>${total}</b><small>Prospects</small></div>
+        <div class="kpi"><b>${calls.length}</b><small>Appels</small></div>
+        <div class="kpi"><b>${pct(reached, calls.length)}</b><small>Joints</small></div>
+        <div class="kpi"><b>${pct(contacted, total)}</b><small>Couverts</small></div>
+      </div></div>
+    <h2>Appels des 7 derniers jours</h2>
+    <div class="card"><div style="display:flex;align-items:flex-end;gap:8px;height:120px">
+      ${perDay.map((n, i) => `<div style="flex:1;text-align:center"><div style="font-size:12px;color:var(--muted)">${n}</div>
+        <div style="height:${Math.round(n / maxDay * 80) + 4}px;border-radius:8px;background:linear-gradient(180deg,var(--gold),var(--gold2));margin-top:4px"></div>
+        <div style="font-size:11px;color:var(--dim);margin-top:4px">${new Date(days[i]).toLocaleDateString('fr-FR', { weekday: 'short' }).slice(0, 3)}</div></div>`).join('')}
+    </div></div>
+    <h2>Où en sont tes prospects</h2>
+    <div class="card">${stRows.map(([l, n]) => `<div class="statrow"><span>${l}</span><b>${n}</b></div><div class="bar"><i style="width:${Math.round(n / total * 100)}%"></i></div>`).join('')}</div>
+    <h2>Par domaine</h2>
+    ${doms.map(d => {
+      const ps = S.prospects.filter(p => p.domain === d);
+      const ids = new Set(ps.map(p => p.id));
+      const cs = calls.filter(c => ids.has(c.prospectId));
+      const hot = ps.filter(p => ['interesse', 'grille', 'rdv'].includes(p.status)).length;
+      return `<div class="card" style="margin-bottom:10px"><div style="font-weight:700">${esc(d)}</div>
+        <div class="grid3" style="margin-top:10px;text-align:center">
+          <div><b style="font-size:18px">${ps.length}</b><div class="note">prospects</div></div>
+          <div><b style="font-size:18px">${cs.length}</b><div class="note">appels</div></div>
+          <div><b style="font-size:18px;color:var(--teal)">${hot}</b><div class="note">chauds</div></div>
+        </div>
+        <div class="statrow"><span>RDV obtenus</span><b>${ps.filter(p => p.status === 'rdv' || cs.some(c => c.prospectId === p.id && c.outcome === 'rdv')).length}</b></div>
+        <div class="statrow"><span>Clients</span><b style="color:var(--green)">${ps.filter(p => p.status === 'client').length}</b></div>
+        <div class="statrow"><span>Déjà équipés / pas intéressés</span><b>${ps.filter(p => ['equipe', 'pasinteresse'].includes(p.status)).length}</b></div></div>`;
+    }).join('')}`;
+}
+
+function viewData() {
+  const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
+  return `<h2>Ajouter des prospects</h2>
+    <div class="card sec-actions">
+      ${PRELOADS.map((p, i) => `<button class="btn primary block" data-preload="${i}">Charger : ${esc(p.label)}</button>`).join('')}
+      <button class="btn block" data-act="import">Importer un fichier CSV ou JSON</button>
+      <button class="btn block ghost" data-act="template">Télécharger le modèle CSV</button>
+      <div class="note">Quand je te prépare une nouvelle liste de prospects, je te l'envoie dans ce format : tu l'importes ici et chaque numéro reçoit son nom d'entreprise. Les doublons (même numéro) sont fusionnés, rien n'est écrasé.</div>
+    </div>
+    <h2>Afficher le nom quand ils appellent</h2>
+    <div class="card">
+      <div class="note">Crée un fichier contacts (.vcf). Chaque numéro y porte le nom « Prospect - Entreprise (n°12) ». Une fois importé dans tes contacts, ton téléphone affiche ce nom quand le prospect te rappelle.</div>
+      <div class="grid2" style="margin-top:12px">
+        <div class="field" style="margin:0"><label>Domaine</label><select id="vcfDom"><option>Tous</option>${S.domains.filter(d => S.prospects.some(p => p.domain === d)).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
+        <div class="field" style="margin:0"><label>Statut</label><select id="vcfSt"><option value="ouverts">En cours (hors perdus)</option><option value="tous">Tous</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></div>
+      </div>
+      <button class="btn teal block" style="margin-top:12px" data-act="vcf">Créer le fichier contacts</button>
+      <div class="pill-help">Ensuite : ouvre le fichier téléchargé (ou choisis « Contacts » si ton téléphone propose de partager), puis valide l'import. Sur Android : Contacts › Paramètres › Importer › Fichier .vcf.</div>
+    </div>
+    <h2>Sauvegarde</h2>
+    <div class="card sec-actions">
+      <div class="note">Tes données restent sur ce téléphone, rien n'est envoyé en ligne. Si tu vides les données de Chrome ou changes de téléphone, elles disparaissent : fais une sauvegarde de temps en temps. Dernière sauvegarde : <b>${lb}</b>.</div>
+      <button class="btn primary block" data-act="backup">Sauvegarde complète (.json)</button>
+      <div class="grid2"><button class="btn" data-act="csvp">Prospects (.csv)</button><button class="btn" data-act="csvc">Journal d'appels (.csv)</button></div>
+      <div class="note">Pour restaurer une sauvegarde : « Importer un fichier » et choisis le .json.</div>
+    </div>
+    <h2>Domaines</h2>
+    <div class="card"><div class="chips" style="flex-wrap:wrap">${S.domains.map(d => `<span class="chip sm">${esc(d)} · ${S.prospects.filter(p => p.domain === d).length}</span>`).join('')}</div>
+      <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
+    <h2>Zone sensible</h2>
+    <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
+    <div class="note" style="text-align:center;margin:18px 0">Numérika Prospect · v1 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+}
+
+/* ---------- Liaisons ---------- */
+function bindView() {
+  const v = $('#view');
+  const lq = $('#listQ', v);
+  if (lq) lq.oninput = e => { S.listQuery = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#listQ'); n.focus(); n.setSelectionRange(pos, pos); };
+  const ls = $('#listSort', v); if (ls) ls.onchange = e => { S.listSort = e.target.value; render(); };
+  const wq = $('#whoQ', v);
+  if (wq) { wq.oninput = e => { S.whoQuery = e.target.value; $('#whoRes').innerHTML = whoResults(); }; if (!S.whoQuery) setTimeout(() => wq.focus(), 50); }
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-open],[data-log],[data-dom],[data-st],[data-act],[data-preload],[data-goto],[data-close],[data-oc],[data-ch],[data-quick],[data-when],[data-delcall]');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.close !== undefined) return closeSheet();
+  if (d.open) return openProspect(d.open);
+  if (d.log) return openLog(d.log, d.channel);
+  if (d.dom) { S.listDomain = d.dom; return render(); }
+  if (d.st) { S.listStatus = d.st; return render(); }
+  if (d.goto) { S.tab = d.goto; if (d.status) S.listStatus = d.status; return render(); }
+  if (d.preload) return loadPreload(+d.preload);
+  if (d.act) return actions[d.act] && actions[d.act](t);
+});
+document.querySelectorAll('.bottom button').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); });
+$('#btnAdd').onclick = () => openEdit(null);
+
+const actions = {
+  import: () => { const fi = $('#fileInput'); fi.value = ''; fi.click(); },
+  template: () => download('modele-import-prospects.csv', TEMPLATE_CSV, 'text/csv;charset=utf-8'),
+  async paste() { try { const t = await navigator.clipboard.readText(); S.whoQuery = t.trim(); render(); } catch (e) { toast('Appuie longuement dans la case et choisis « Coller ».'); } },
+  clearwho() { S.whoQuery = ''; render(); },
+  newfrom() { openEdit(null, { phones: [normPhone(S.whoQuery)] }); },
+  vcf: () => exportVcf($('#vcfDom').value, $('#vcfSt').value),
+  backup: exportBackup,
+  csvp: exportProspectsCsv,
+  csvc: exportCallsCsv,
+  adddom() { openDomainSheet(); },
+  wipe: wipeAll
+};
+
+/* ---------- Feuilles (sheets) ---------- */
+function openSheet(html) { $('#sheetBody').innerHTML = html; const s = $('#sheet'); s.classList.remove('hidden'); s.setAttribute('aria-hidden', 'false'); $('.sheet-panel').scrollTop = 0; }
+function closeSheet() { const s = $('#sheet'); s.classList.add('hidden'); s.setAttribute('aria-hidden', 'true'); $('#sheetBody').innerHTML = ''; }
+
+let pendingCall = null;
+function openProspect(id) {
+  const p = byId(id); if (!p) return;
+  const calls = callsOf(id);
+  const info = [['Site web', p.website], ['Priorité', p.priority], ['Problème', p.problem], ['Service', p.service], ['Objectif', p.goal], ['E-mail', p.email]].filter(x => x[1]);
+  openSheet(`
+    <div style="display:flex;gap:12px;align-items:center"><div class="num" style="min-width:48px;height:48px;font-size:17px">${p.num}</div>
+      <div style="flex:1;min-width:0"><div class="sh-title">${esc(p.name)}</div><div class="sh-sub">${esc(p.domain)}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
+    <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}${p.rdvPlace && p.nextType === 'rdv' ? `<span class="note">· ${esc(p.rdvPlace)}</span>` : ''}</div>
+    ${(p.phones || []).map(n => `<div class="phone-line"><b>${fmtPhone(n)}</b><div class="acts">
+      <a class="a-call" href="${telHref(n)}" data-calling="${p.id}" aria-label="Appeler">📞</a>
+      <a class="a-wa" href="${waHref(n)}" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a></div></div>`).join('') || '<div class="note" style="margin-top:8px">Aucun numéro enregistré.</div>'}
+    <button class="btn primary block" style="margin-top:12px;padding:16px" data-log="${p.id}">✍ Noter un appel</button>
+    <div class="grid2" style="margin-top:8px">
+      <button class="btn" id="btnVcf1">👤 Ajouter aux contacts</button>
+      <button class="btn" id="btnEdit">✎ Modifier</button></div>
+    ${p.notes ? `<div class="card" style="margin-top:12px;padding:12px"><div class="note" style="font-weight:700;margin-bottom:4px">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(p.notes)}</div></div>` : ''}
+    ${info.length ? `<dl class="kv">${info.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+    ${p.intro ? `<details class="more"><summary>Message d'introduction prévu</summary><div style="margin-top:8px;font-size:14px;white-space:pre-wrap">${esc(p.intro)}</div></details>` : ''}
+    ${p.maps ? `<a class="btn block ghost" style="margin-top:10px" href="${esc(p.maps)}" target="_blank" rel="noopener">Ouvrir la fiche Google Maps</a>` : ''}
+    <h2>Historique<span class="count">${calls.length}</span></h2>
+    ${calls.length ? `<div class="timeline">${calls.map(c => `<div class="tl"><div class="when">${fmtWhen(c.at)} · ${CHANNELS[c.channel] || ''}${c.phone ? ' · ' + fmtPhone(c.phone) : ''}</div>
+      <div class="what">${esc(OUT[c.outcome]?.label || c.outcome)}${c.nextAt ? ` <span class="note">→ ${c.outcome === 'rdv' ? 'RDV' : 'rappel'} ${fmtWhen(c.nextAt)}</span>` : ''}</div>
+      ${c.summary ? `<div class="sum">${esc(c.summary)}</div>` : ''}
+      <button class="chip sm" style="margin-top:6px" data-delcall="${c.id}">Supprimer</button></div>`).join('')}</div>` : '<div class="empty">Aucun appel noté pour l\'instant.</div>'}
+    <button class="btn danger block" style="margin-top:16px" id="btnDelP">Supprimer cette fiche</button>
+    <button class="btn ghost block" style="margin-top:6px" data-close>Fermer</button>`);
+  $('#btnVcf1').onclick = () => { const txt = vcard([p]); shareFile(`contact-${slug(p.name)}.vcf`, txt, 'text/vcard'); };
+  $('#btnEdit').onclick = () => openEdit(p.id);
+  $('#btnDelP').onclick = async () => {
+    if (!confirm(`Supprimer la fiche « ${p.name} » et ses ${calls.length} appel(s) ?`)) return;
+    await del('prospects', p.id); for (const c of calls) await del('calls', c.id);
+    S.prospects = S.prospects.filter(x => x.id !== p.id); S.calls = S.calls.filter(c => c.prospectId !== p.id);
+    closeSheet(); render(); toast('Fiche supprimée');
+  };
+  document.querySelectorAll('[data-calling]').forEach(a => a.addEventListener('click', () => { pendingCall = { id: p.id, phone: normPhone(a.closest('.phone-line').querySelector('b').textContent), t: Date.now() }; }));
+  document.querySelectorAll('[data-delcall]').forEach(b => b.onclick = async ev => {
+    ev.stopPropagation();
+    if (!confirm('Supprimer cet appel du journal ?')) return;
+    await del('calls', b.dataset.delcall); S.calls = S.calls.filter(c => c.id !== b.dataset.delcall);
+    await recompute(p); openProspect(p.id); render();
+  });
+}
+// Au retour d'un appel lancé depuis la fiche, le formulaire s'ouvre tout seul.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && pendingCall && Date.now() - pendingCall.t > 3000) {
+    const pc = pendingCall; pendingCall = null;
+    openLog(pc.id, 'sortant', pc.phone);
+  }
+});
+
+function openLog(id, channel = 'sortant', phone) {
+  const p = byId(id); if (!p) return;
+  const st = { outcome: null, channel, phone: phone || (p.phones || [])[0] || '' };
+  openSheet(`
+    <div class="sh-title">Noter l'appel</div>
+    <div class="sh-sub">n°${p.num} · ${esc(p.name)}</div>
+    <div class="chips" style="margin-top:12px">${Object.entries(CHANNELS).map(([k, l]) => `<button class="chip ${k === st.channel ? 'on' : ''}" data-ch="${k}">${l}</button>`).join('')}</div>
+    ${(p.phones || []).length > 1 ? `<div class="field"><label>Numéro utilisé</label><select id="logPhone">${p.phones.map(n => `<option value="${n}" ${n === st.phone ? 'selected' : ''}>${fmtPhone(n)}</option>`).join('')}</select></div>` : ''}
+    <div class="field"><label>Résultat de l'appel</label>
+      <div class="outcomes">${OUTCOMES.map(o => `<button class="oc" data-oc="${o.k}">${o.label}<small>${o.sub}</small></button>`).join('')}</div></div>
+    <div id="whenBox"></div>
+    <div class="field"><label>Résumé de l'appel</label>
+      <textarea id="logSum" placeholder="Ce qu'il a dit, à qui tu as parlé, ce qu'il attend…"></textarea>
+      <div class="quick">${QUICK_NOTES.map(q => `<button class="chip sm" data-quick="${esc(q)}">+ ${esc(q)}</button>`).join('')}</div></div>
+    <button class="btn primary block" style="margin-top:16px;padding:16px" id="btnSaveLog">Enregistrer</button>
+    <button class="btn ghost block" style="margin-top:6px" data-close>Annuler</button>`);
+  const panel = $('#sheetBody');
+  panel.onclick = e => {
+    const b = e.target.closest('[data-oc],[data-ch],[data-quick],[data-when]'); if (!b) return;
+    e.stopPropagation();
+    if (b.dataset.ch) { st.channel = b.dataset.ch; panel.querySelectorAll('[data-ch]').forEach(x => x.classList.toggle('on', x === b)); }
+    if (b.dataset.oc) { st.outcome = b.dataset.oc; panel.querySelectorAll('[data-oc]').forEach(x => x.classList.toggle('on', x === b)); renderWhen(st.outcome); }
+    if (b.dataset.quick) { const ta = $('#logSum'); ta.value = (ta.value.trim() ? ta.value.trim() + '. ' : '') + b.dataset.quick; ta.focus(); }
+    if (b.dataset.when) { $('#logWhen').value = quickWhen(b.dataset.when); panel.querySelectorAll('[data-when]').forEach(x => x.classList.toggle('on', x === b)); }
+  };
+  $('#btnSaveLog').onclick = async () => {
+    if (!st.outcome) { toast("Choisis d'abord le résultat de l'appel"); return; }
+    const o = OUT[st.outcome];
+    const when = $('#logWhen') ? $('#logWhen').value : '';
+    if ((o.needs === 'callback' || o.needs === 'rdv') && !when) { toast(o.needs === 'rdv' ? 'Indique la date du rendez-vous' : 'Indique quand rappeler'); return; }
+    const call = { id: uid(), prospectId: p.id, at: localISO(new Date()), channel: st.channel, phone: $('#logPhone') ? $('#logPhone').value : st.phone,
+      outcome: st.outcome, summary: $('#logSum').value.trim(), nextAt: when || null, place: $('#logPlace') ? $('#logPlace').value.trim() : '' };
+    await put('calls', call); S.calls.push(call);
+    await recompute(p);
+    closeSheet(); render(); toast('Appel enregistré ✓');
+  };
+}
+function renderWhen(k) {
+  const o = OUT[k], box = $('#whenBox');
+  if (!o.needs) { box.innerHTML = ''; return; }
+  const rdv = o.needs === 'rdv';
+  const opt = o.needs === 'opt';
+  box.innerHTML = `<div class="field"><label>${rdv ? 'Date et heure du rendez-vous' : opt ? 'Prochaine relance (facultatif)' : 'Quand rappeler'}</label>
+    <input type="datetime-local" id="logWhen">
+    <div class="quick">${(rdv ? [['tomorrow10', 'Demain 10 h'], ['fri10', 'Vendredi 10 h'], ['mon10', 'Lundi 10 h']] :
+      [['1h', 'Dans 1 h'], ['tonight', 'Ce soir 18 h'], ['tomorrow9', 'Demain 9 h'], ['tomorrow15', 'Demain 15 h'], ['3d', 'Dans 3 jours'], ['mon10', 'Lundi 10 h']])
+      .map(([k2, l]) => `<button class="chip sm" data-when="${k2}">${l}</button>`).join('')}</div></div>
+    ${rdv ? `<div class="field"><label>Lieu du rendez-vous</label><input id="logPlace" placeholder="Bureau, quartier, appel vidéo…"></div>` : ''}`;
+}
+function quickWhen(k) {
+  const d = new Date(); d.setSeconds(0, 0);
+  const at = (days, h, m = 0) => { const x = new Date(); x.setDate(x.getDate() + days); x.setHours(h, m, 0, 0); return x; };
+  const nextDow = (dow, h) => { const x = new Date(); let add = (dow - x.getDay() + 7) % 7; if (add === 0) add = 7; x.setDate(x.getDate() + add); x.setHours(h, 0, 0, 0); return x; };
+  const map = { '1h': new Date(d.getTime() + 36e5), tonight: at(d.getHours() >= 18 ? 1 : 0, 18), tomorrow9: at(1, 9), tomorrow15: at(1, 15), tomorrow10: at(1, 10), '3d': at(3, 10), mon10: nextDow(1, 10), fri10: nextDow(5, 10) };
+  return localISO(map[k]);
+}
+// Le statut et le prochain rappel sont recalculés depuis le journal : supprimer un appel remet la fiche d'aplomb.
+async function recompute(p) {
+  const calls = callsOf(p.id);
+  let status = 'nouveau', nextAt = null, nextType = null, place = '';
+  for (const c of [...calls].reverse()) {
+    const o = OUT[c.outcome]; if (!o) continue;
+    if (o.status) status = o.status;
+    if (o.status || c.nextAt) {
+      nextAt = c.nextAt || null; nextType = c.nextAt ? (c.outcome === 'rdv' ? 'rdv' : 'rappel') : null; place = c.place || '';
+    }
+  }
+  if (CLOSED.includes(status) && nextType !== 'rdv') { nextAt = null; nextType = null; }
+  const last = calls[0];
+  Object.assign(p, { status, nextAt, nextType, rdvPlace: place, lastCallAt: last ? last.at : null,
+    lastSummary: last ? (OUT[last.outcome]?.label || '') + (last.summary ? ' · ' + last.summary : '') : '', updatedAt: localISO(new Date()) });
+  await put('prospects', p);
+}
+
+function openEdit(id, preset = {}) {
+  const p = id ? byId(id) : { name: '', domain: S.listDomain !== 'Tous' ? S.listDomain : S.domains[0], phones: [], city: '', website: '', priority: '', notes: '', problem: '', service: '', email: '', ...preset };
+  openSheet(`<div class="sh-title">${id ? 'Modifier la fiche' : 'Nouveau prospect'}</div>
+    ${id ? `<div class="sh-sub">Fiche n°${p.num}</div>` : '<div class="sh-sub">Le n° de fiche est attribué automatiquement.</div>'}
+    <div class="field"><label>Nom de l'entreprise *</label><input id="fName" value="${esc(p.name)}"></div>
+    <div class="field"><label>Domaine</label><select id="fDom">${S.domains.map(d => `<option ${d === p.domain ? 'selected' : ''}>${esc(d)}</option>`).join('')}<option value="__new">+ Nouveau domaine…</option></select></div>
+    <div class="field"><label>Téléphone(s) — un par ligne</label><textarea id="fPh" style="min-height:70px" inputmode="tel">${(p.phones || []).map(fmtPhone).join('\n')}</textarea></div>
+    <div class="grid2"><div class="field"><label>Ville / quartier</label><input id="fCity" value="${esc(p.city)}"></div>
+      <div class="field"><label>Priorité</label><select id="fPrio">${['', 'A', 'B', 'C'].map(x => `<option ${x === p.priority ? 'selected' : ''} value="${x}">${x || '—'}</option>`).join('')}</select></div></div>
+    <div class="field"><label>Site web (ou « aucun »)</label><input id="fWeb" value="${esc(p.website)}"></div>
+    <div class="field"><label>E-mail</label><input id="fMail" type="email" value="${esc(p.email || '')}"></div>
+    <div class="field"><label>Problème repéré</label><textarea id="fProb" style="min-height:60px">${esc(p.problem)}</textarea></div>
+    <div class="field"><label>Notes</label><textarea id="fNotes">${esc(p.notes)}</textarea></div>
+    <button class="btn primary block" style="margin-top:16px" id="btnSaveP">Enregistrer</button>
+    <button class="btn ghost block" style="margin-top:6px" data-close>Annuler</button>`);
+  $('#fDom').onchange = e => { if (e.target.value === '__new') { const n = prompt('Nom du nouveau domaine'); if (n && n.trim()) { ensureDomain(n.trim()); e.target.insertAdjacentHTML('afterbegin', `<option selected>${esc(n.trim())}</option>`); } else e.target.value = S.domains[0]; } };
+  $('#btnSaveP').onclick = async () => {
+    const name = $('#fName').value.trim(); if (!name) { toast("Le nom de l'entreprise est obligatoire"); return; }
+    const phones = extractPhones($('#fPh').value);
+    const dup = phones.length && S.prospects.find(x => x.id !== id && (x.phones || []).some(n => phones.some(m => phoneKey(m) === phoneKey(n))));
+    if (dup && !confirm(`Ce numéro est déjà sur la fiche n°${dup.num} « ${dup.name} ». Enregistrer quand même ?`)) return;
+    const obj = id ? p : { id: uid(), num: await nextNum(), status: 'nouveau', createdAt: localISO(new Date()), intro: '', goal: '', service: '', maps: '' };
+    Object.assign(obj, { name, domain: $('#fDom').value, phones, city: $('#fCity').value.trim(), priority: $('#fPrio').value, website: $('#fWeb').value.trim(),
+      email: $('#fMail').value.trim(), problem: $('#fProb').value.trim(), notes: $('#fNotes').value.trim(), updatedAt: localISO(new Date()) });
+    ensureDomain(obj.domain);
+    await put('prospects', obj); if (!id) S.prospects.push(obj);
+    closeSheet(); render(); toast(id ? 'Fiche mise à jour' : `Fiche n°${obj.num} créée`);
+    if (!id) openProspect(obj.id);
+  };
+}
+function openDomainSheet() {
+  openSheet(`<div class="sh-title">Nouveau domaine</div><div class="field"><label>Nom</label><input id="dName" placeholder="Ex. Cliniques, Hôtels…"></div>
+    <button class="btn primary block" style="margin-top:14px" id="btnDom">Ajouter</button><button class="btn ghost block" style="margin-top:6px" data-close>Annuler</button>`);
+  $('#btnDom').onclick = () => { const n = $('#dName').value.trim(); if (!n) return; ensureDomain(n); closeSheet(); render(); toast('Domaine ajouté'); };
+}
+
+/* ---------- Import ---------- */
+const TEMPLATE_CSV = '\uFEFF' + [
+  'numero;nom;domaine;telephone;ville;site_web;priorite;probleme;service;message;objectif;notes;email;lien_maps',
+  '1;Agence Exemple Immo;Immobilier;01 97 00 00 00 / 01 66 00 00 00;Cotonou (Fidjrossè);aucun;A;Pas de site sur la fiche Google;Site vitrine + bouton WhatsApp;Bonjour, je suis Kevin de Numérika Market…;Obtenir un rendez-vous;Appeler le matin;contact@exemple.bj;',
+  '2;Salle Exemple;Salles d\'événements;+229 01 51 00 00 00;Calavi;exemple.com (lent);B;Site lent sur mobile;Refonte;;;;;'
+].join('\r\n') + '\r\n';
+const HEADER_MAP = {
+  numero: 'num', n: 'num', no: 'num', num: 'num', fiche: 'num',
+  nom: 'name', entreprise: 'name', nomentreprise: 'name', societe: 'name', name: 'name', nomdelentreprise: 'name',
+  domaine: 'domain', secteur: 'domain', categorie: 'domain',
+  telephone: 'phones', telephones: 'phones', telephoneouwhatsapp: 'phones', tel: 'phones', whatsapp: 'phones', numerodetelephone: 'phones', phone: 'phones', contact: 'phones',
+  ville: 'city', paysetville: 'city', quartier: 'city', adresse: 'city', localisation: 'city',
+  siteweb: 'website', site: 'website', website: 'website',
+  priorite: 'priority', probleme: 'problem', problemeidentifie: 'problem',
+  service: 'service', serviceaproposer: 'service', message: 'intro', messagedintroduction: 'intro',
+  objectif: 'goal', objectifdelappel: 'goal', notes: 'notes', note: 'notes', averifier: 'check',
+  email: 'email', mail: 'email', lienmaps: 'maps', fichegooglemaps: 'maps', maps: 'maps', googlemaps: 'maps',
+  telephones_note: 'phoneNote', notetelephone: 'phoneNote'
+};
+const keyNorm = k => String(k).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function parseCSV(text) {
+  text = text.replace(/^\uFEFF/, '');
+  const first = text.split(/\r?\n/)[0];
+  const delim = (first.match(/;/g) || []).length >= (first.match(/,/g) || []).length ? ';' : ((first.match(/\t/g) || []).length > 1 ? '\t' : ',');
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === delim) { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const head = rows.shift() || [];
+  return rows.filter(r => r.some(x => x.trim())).map(r => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
+}
+function mapRow(r) {
+  const o = {};
+  for (const [k, v] of Object.entries(r)) {
+    const t = HEADER_MAP[keyNorm(k)] || HEADER_MAP[k]; if (!t) continue;
+    const val = Array.isArray(v) ? v.join(' / ') : String(v ?? '').trim();
+    if (!val) continue;
+    if (t === 'notes' || t === 'check') o.notes = (o.notes ? o.notes + '\n' : '') + (t === 'check' ? 'À vérifier : ' : '') + val;
+    else if (t === 'phoneNote') o.notes = (o.notes ? o.notes + '\n' : '') + 'Téléphone : ' + val;
+    else o[t] = val;
+  }
+  if (o.num) o.num = parseInt(o.num, 10) || null;
+  o.phones = extractPhones(o.phones || '');
+  if (o.city) o.city = o.city.replace(/^B[ée]nin,\s*/i, '');
+  return o;
+}
+$('#fileInput').onchange = async e => {
+  const file = e.target.files[0]; if (!file) return;
+  const text = await file.text();
+  try { await handleImportText(text, file.name); } catch (err) { toast('Fichier illisible : ' + err.message); }
+};
+async function loadPreload(i) {
+  try {
+    const r = await fetch(PRELOADS[i].file, { cache: 'no-cache' }).catch(() => caches.match(PRELOADS[i].file));
+    const res = r && r.ok ? r : await caches.match(PRELOADS[i].file);
+    if (!res) throw new Error('liste introuvable hors connexion');
+    await handleImportText(await res.text(), PRELOADS[i].file);
+  } catch (err) { toast('Impossible de charger la liste : ' + err.message); }
+}
+async function handleImportText(text, name) {
+  let rows, defDomain = '';
+  const trimmed = text.replace(/^\uFEFF/, '').trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    const j = JSON.parse(trimmed);
+    if (j.format === 'numerika-backup') return restoreBackup(j);
+    rows = Array.isArray(j) ? j : (j.prospects || []);
+    defDomain = j.domaine || j.domain || '';
+  } else rows = parseCSV(text);
+  const mapped = rows.map(r => {
+    if (r && Array.isArray(r.telephones)) r = { ...r, telephone: r.telephones.join(' / ') };
+    return mapRow(r);
+  }).filter(r => r.name || r.phones.length);
+  if (!mapped.length) { toast('Aucune ligne exploitable dans ce fichier'); return; }
+  const noDom = mapped.filter(r => !r.domain).length;
+  const existing = mapped.filter(r => findDup(r)).length;
+  openSheet(`<div class="sh-title">Importer ${mapped.length} prospect${mapped.length > 1 ? 's' : ''}</div>
+    <div class="sh-sub">${esc(name)}</div>
+    <dl class="kv"><dt>Lignes lues</dt><dd>${mapped.length}</dd><dt>Avec numéro</dt><dd>${mapped.filter(r => r.phones.length).length}</dd>
+      <dt>Déjà connus</dt><dd>${existing} (fusionnés, rien n'est écrasé)</dd><dt>Sans domaine</dt><dd>${noDom}</dd></dl>
+    ${noDom ? `<div class="field"><label>Domaine pour les lignes qui n'en ont pas</label>
+      <input id="impDom" list="domList" value="${esc(defDomain || (S.listDomain !== 'Tous' ? S.listDomain : ''))}" placeholder="Ex. Immobilier">
+      <datalist id="domList">${S.domains.map(d => `<option value="${esc(d)}">`).join('')}</datalist></div>` : ''}
+    <div class="note" style="margin-top:10px">Aperçu : ${mapped.slice(0, 3).map(r => esc(r.name || fmtPhone(r.phones[0]))).join(' · ')}${mapped.length > 3 ? '…' : ''}</div>
+    <button class="btn primary block" style="margin-top:16px" id="btnImp">Importer</button>
+    <button class="btn ghost block" style="margin-top:6px" data-close>Annuler</button>`);
+  $('#btnImp').onclick = async () => {
+    const dom = $('#impDom') ? $('#impDom').value.trim() : '';
+    if (noDom && !dom) { toast('Indique un domaine'); return; }
+    let added = 0, merged = 0;
+    for (const r of mapped) {
+      r.domain = r.domain || dom;
+      ensureDomain(r.domain);
+      const dup = findDup(r);
+      if (dup) {
+        for (const k of ['city', 'website', 'priority', 'problem', 'service', 'intro', 'goal', 'email', 'maps']) if (!dup[k] && r[k]) dup[k] = r[k];
+        for (const n of r.phones) if (!dup.phones.some(m => phoneKey(m) === phoneKey(n))) dup.phones.push(n);
+        if (r.notes && !(dup.notes || '').includes(r.notes)) dup.notes = (dup.notes ? dup.notes + '\n' : '') + r.notes;
+        dup.updatedAt = localISO(new Date());
+        await put('prospects', dup); merged++;
+      } else {
+        const p = { id: uid(), num: await nextNum(r.num), name: r.name || 'Sans nom', domain: r.domain, phones: r.phones, city: r.city || '', website: r.website || '',
+          priority: (r.priority || '').toUpperCase().slice(0, 1), problem: r.problem || '', service: r.service || '', intro: r.intro || '', goal: r.goal || '',
+          notes: r.notes || '', email: r.email || '', maps: r.maps || '', status: 'nouveau', createdAt: localISO(new Date()), updatedAt: localISO(new Date()) };
+        await put('prospects', p); S.prospects.push(p); added++;
+      }
+    }
+    await saveDomains();
+    closeSheet(); S.tab = 'list'; S.listDomain = 'Tous'; S.listStatus = 'tous'; render();
+    toast(`${added} ajouté${added > 1 ? 's' : ''}, ${merged} fusionné${merged > 1 ? 's' : ''}`);
+  };
+}
+function findDup(r) {
+  if (!r.phones.length) return S.prospects.find(p => r.name && p.name.toLowerCase() === r.name.toLowerCase());
+  const keys = r.phones.map(phoneKey);
+  return S.prospects.find(p => (p.phones || []).some(n => keys.includes(phoneKey(n))));
+}
+async function restoreBackup(j) {
+  const n = (j.prospects || []).length, c = (j.calls || []).length;
+  if (!confirm(`Restaurer la sauvegarde du ${j.exportedAt ? fmtWhen(j.exportedAt) : '?'} (${n} prospects, ${c} appels) ? Les fiches de même identifiant seront remplacées, les autres sont gardées.`)) return;
+  await putMany('prospects', j.prospects || []); await putMany('calls', j.calls || []);
+  if (j.domains) { j.domains.forEach(d => { if (!S.domains.includes(d)) S.domains.push(d); }); await saveDomains(); }
+  await loadAll();
+  S.seq = Math.max(S.seq, ...S.prospects.map(p => p.num || 0), 0); await saveMeta('seq', S.seq);
+  render(); toast('Sauvegarde restaurée');
+}
+
+/* ---------- Exports ---------- */
+const slug = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40);
+const vEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+function contactName(p) { return `Prospect - ${p.name.replace(/\s*\(fiche[^)]*\)/i, '').trim()} (n°${p.num})`; }
+function vcard(list) {
+  return list.filter(p => (p.phones || []).length).map(p => {
+    const fn = contactName(p);
+    return ['BEGIN:VCARD', 'VERSION:3.0', `N:${vEsc(fn)};;;;`, `FN:${vEsc(fn)}`, `ORG:${vEsc(p.name)}`,
+      ...p.phones.map(n => `TEL;TYPE=WORK,VOICE:${vcfTel(n)}`),
+      ...(p.email ? [`EMAIL;TYPE=WORK:${p.email}`] : []),
+      `CATEGORIES:Prospects Numérika,${vEsc(p.domain)}`,
+      `NOTE:${vEsc(`Fiche n°${p.num} · ${p.domain}${p.city ? ' · ' + p.city : ''} · ajouté depuis Numérika Prospect`)}`,
+      'END:VCARD'].join('\r\n');
+  }).join('\r\n') + '\r\n';
+}
+async function exportVcf(dom, st) {
+  const list = S.prospects.filter(p => (dom === 'Tous' || p.domain === dom) && (st === 'tous' || (st === 'ouverts' ? !['pasinteresse', 'invalide'].includes(p.status) : p.status === st)));
+  const withPh = list.filter(p => (p.phones || []).length);
+  if (!withPh.length) { toast('Aucun prospect avec numéro pour ce filtre'); return; }
+  await shareFile(`prospects-${slug(dom)}-${stamp()}.vcf`, vcard(withPh), 'text/vcard');
+  toast(`${withPh.length} contacts dans le fichier`);
+}
+async function exportBackup() {
+  const data = { format: 'numerika-backup', version: 1, exportedAt: localISO(new Date()), domains: S.domains, prospects: S.prospects, calls: S.calls };
+  download(`sauvegarde-prospects-${stamp()}.json`, JSON.stringify(data, null, 1), 'application/json');
+  S.lastBackup = data.exportedAt; await saveMeta('lastBackup', S.lastBackup); render(); toast('Sauvegarde téléchargée');
+}
+const csvCell = v => { const s = String(v ?? ''); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+const toCSV = rows => '\uFEFF' + rows.map(r => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
+function exportProspectsCsv() {
+  const rows = [['numero', 'nom', 'domaine', 'telephone', 'ville', 'site_web', 'priorite', 'statut', 'prochaine_action', 'date_prochaine_action', 'dernier_appel', 'resume_dernier_appel', 'nb_appels', 'probleme', 'service', 'notes', 'email', 'lien_maps']];
+  for (const p of [...S.prospects].sort((a, b) => a.num - b.num)) rows.push([p.num, p.name, p.domain, (p.phones || []).map(fmtPhone).join(' / '), p.city, p.website, p.priority,
+    STATUS[p.status]?.label, p.nextType === 'rdv' ? 'Rendez-vous' : p.nextAt ? 'Rappel' : '', (p.nextAt || '').replace('T', ' '), (p.lastCallAt || '').replace('T', ' '), p.lastSummary, callsOf(p.id).length, p.problem, p.service, p.notes, p.email, p.maps]);
+  download(`prospects-${stamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
+}
+function exportCallsCsv() {
+  const rows = [['date', 'numero_fiche', 'entreprise', 'domaine', 'telephone', 'canal', 'resultat', 'resume', 'prochaine_date', 'lieu']];
+  for (const c of [...S.calls].sort((a, b) => a.at.localeCompare(b.at))) {
+    const p = byId(c.prospectId) || {};
+    rows.push([c.at.replace('T', ' '), p.num, p.name, p.domain, c.phone ? fmtPhone(c.phone) : '', CHANNELS[c.channel], OUT[c.outcome]?.label, c.summary, (c.nextAt || '').replace('T', ' '), c.place]);
+  }
+  download(`journal-appels-${stamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
+}
+async function wipeAll() {
+  if (!confirm('Effacer TOUS les prospects et tous les appels de ce téléphone ?')) return;
+  if (!confirm('Dernière confirmation : as-tu fait une sauvegarde ? Cette action est définitive.')) return;
+  await tx('prospects', 'readwrite', s => s.clear()); await tx('calls', 'readwrite', s => s.clear()); await saveMeta('seq', 0);
+  S.prospects = []; S.calls = []; S.seq = 0; render(); toast('Tout est effacé');
+}
+
+/* ---------- Démarrage ---------- */
+function netLabel() { $('#netState').textContent = navigator.onLine ? 'Données sur ce téléphone · marche sans internet' : 'Hors connexion · tout fonctionne'; }
+window.addEventListener('online', netLabel); window.addEventListener('offline', netLabel);
+(async function init() {
+  db = await openDB();
+  await loadAll();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  netLabel();
+  const hash = location.hash.slice(1); if (['today', 'list', 'who', 'stats', 'data'].includes(hash)) S.tab = hash;
+  render();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
