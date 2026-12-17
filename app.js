@@ -31,7 +31,10 @@ const OUT = Object.fromEntries(OUTCOMES.map(o => [o.k, o]));
 const CHANNELS = { sortant: "J'ai appelé", entrant: "Il m'a rappelé", whatsapp: 'WhatsApp' };
 const QUICK_NOTES = ['Parler au responsable', 'Rappeler après 15 h', 'Envoyer la grille sur WhatsApp', 'Veut voir des exemples', 'Budget serré', 'Occupé, rappeler', 'A demandé un devis', 'Site en maintenance'];
 const DEFAULT_DOMAINS = ['Immobilier', "Salles d'événements", 'Restauration', 'Commerce', 'Santé', 'Éducation', 'Autre'];
-const PRELOADS = [{ file: 'data/immobilier-grand-cotonou.json', label: 'Immobilier · Grand Cotonou (23 agences)' }];
+const PRELOADS = [
+  { file: 'data/btp-architectes-grand-cotonou.json', label: 'BTP & architectes · Grand Cotonou (50)' },
+  { file: 'data/immobilier-grand-cotonou.json', label: 'Immobilier · Grand Cotonou (23 agences)' }
+];
 
 /* ---------- IndexedDB ---------- */
 let db;
@@ -64,7 +67,7 @@ function putMany(s, arr) { return tx(s, 'readwrite', st => { arr.forEach(v => st
 
 /* ---------- État ---------- */
 const S = { prospects: [], calls: [], domains: [...DEFAULT_DOMAINS], seq: 0, lastBackup: null,
-  tab: 'today', listDomain: 'Tous', listStatus: 'tous', listQuery: '', listSort: 'num', whoQuery: '' };
+  tab: 'today', dailyGoal: 20, todayDomain: 'Tous', listDomain: 'Tous', listStatus: 'tous', listQuery: '', listSort: 'num', whoQuery: '' };
 async function loadAll() {
   S.prospects = await getAll('prospects');
   S.calls = await getAll('calls');
@@ -73,6 +76,7 @@ async function loadAll() {
   if (m.domains) S.domains = m.domains;
   S.seq = m.seq || S.prospects.reduce((a, p) => Math.max(a, p.num || 0), 0);
   S.lastBackup = m.lastBackup || null;
+  if (m.dailyGoal) S.dailyGoal = m.dailyGoal;
 }
 const saveMeta = (key, value) => put('meta', { key, value });
 async function saveDomains() { await saveMeta('domains', S.domains); }
@@ -214,32 +218,49 @@ function viewToday() {
   const hello = h < 12 ? 'Bonjour Kevin' : h < 18 ? 'Bon après-midi Kevin' : 'Bonsoir Kevin';
   if (!S.prospects.length) {
     return `<div class="card hero"><div class="sub">${hello}</div><div class="big">Aucun prospect pour l'instant</div>
-      <div class="sub">Charge ta liste d'agences immobilières ou importe un fichier pour commencer.</div>
+      <div class="sub">Charge une liste de prospects ou importe un fichier pour commencer.</div>
       <div class="sec-actions" style="margin-top:14px">
-        <button class="btn primary block" data-preload="0">Charger les 23 agences de Grand Cotonou</button>
+        ${PRELOADS.map((pl, i) => `<button class="btn ${i ? '' : 'primary'} block" data-preload="${i}">Charger : ${esc(pl.label)}</button>`).join('')}
         <button class="btn block" data-act="import">Importer un fichier CSV ou JSON</button>
       </div></div>`;
   }
+  // « À appeler aujourd'hui » : rappels dus d'abord, puis les nouveaux par priorité jusqu'à l'objectif du jour.
+  const inDom = p => S.todayDomain === 'Tous' || p.domain === S.todayDomain;
+  const due = [...late, ...todayCb];
+  const freshDom = fresh.filter(inDom);
+  const goal = S.dailyGoal || 20;
+  const slots = Math.max(0, goal - callsToday - due.length);
+  const todo = freshDom.slice(0, slots);
+  const pct = Math.min(100, Math.round(callsToday / goal * 100));
+  const freshDoms = [...new Set(fresh.map(p => p.domain))];
+  if (S.todayDomain !== 'Tous' && !freshDoms.includes(S.todayDomain)) S.todayDomain = 'Tous';
+  const noteBtn = p => `<button class="chip sm" data-log="${p.id}">✍ Noter</button>`;
   const sec = (title, arr, empty) => `<h2>${title}<span class="count">${arr.length}</span></h2>` +
     (arr.length ? `<div class="list">${arr.map(p => prospectCard(p)).join('')}</div>` : `<div class="empty">${empty}</div>`);
   return `<div class="card hero">
       <div class="sub">${hello} · ${now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-      <div class="big">${late.length + todayCb.length ? (late.length + todayCb.length) + ' rappel' + (late.length + todayCb.length > 1 ? 's' : '') + ' à faire' : 'Aucun rappel en attente'}</div>
-      <div class="sub">${soon.length ? soon.length + ' rappel' + (soon.length > 1 ? 's' : '') + ' les prochains jours · ' : ''}${rdvs.length ? rdvs.length + ' rendez-vous à venir · ' : ''}${fresh.length} prospect${fresh.length > 1 ? 's' : ''} pas encore appelé${fresh.length > 1 ? 's' : ''}</div>
+      <div class="big">${callsToday} / ${goal} appels aujourd'hui</div>
+      <div class="goalbar"><i style="width:${pct}%"></i></div>
+      <div class="sub">${due.length ? due.length + ' rappel' + (due.length > 1 ? 's' : '') + ' à faire · ' : ''}${rdvs.length ? rdvs.length + ' rendez-vous à venir · ' : ''}${fresh.length} prospect${fresh.length > 1 ? 's' : ''} pas encore appelé${fresh.length > 1 ? 's' : ''}</div>
       <div class="kpis">
         <div class="kpi"><b>${callsToday}</b><small>Appels du jour</small></div>
         <div class="kpi"><b style="color:var(--red)">${late.length}</b><small>En retard</small></div>
         <div class="kpi"><b style="color:var(--violet)">${rdvs.length}</b><small>RDV</small></div>
         <div class="kpi"><b style="color:var(--teal)">${hot}</b><small>Chauds</small></div>
-      </div></div>
-    ${late.length ? sec('En retard', late, '') : ''}
-    ${sec("À rappeler aujourd'hui", todayCb, 'Rien de prévu pour le reste de la journée.')}
+      </div>
+      <div class="goalset"><label for="todayGoal">Objectif du jour</label>
+        <select id="todayGoal">${[10, 15, 20, 25, 30, 40, 50].map(n => `<option value="${n}" ${n === goal ? 'selected' : ''}>${n} appels</option>`).join('')}</select></div>
+    </div>
+    <h2>À appeler aujourd'hui<span class="count">${due.length + todo.length}</span></h2>
+    ${freshDoms.length > 1 ? `<div class="chips">${['Tous', ...freshDoms].map(d => `<button class="chip sm ${S.todayDomain === d ? 'on' : ''}" data-tdom="${esc(d)}">${esc(d)}${d === 'Tous' ? '' : ' · ' + fresh.filter(p => p.domain === d).length}</button>`).join('')}</div>` : ''}
+    ${due.length + todo.length ? `<div class="list">
+      ${late.map(p => prospectCard(p, noteBtn(p))).join('')}
+      ${todayCb.map(p => prospectCard(p, noteBtn(p))).join('')}
+      ${todo.map(p => prospectCard(p, `${p.priority ? `<span class="badge b-nouveau">Priorité ${esc(p.priority)}</span>` : ''}${noteBtn(p)}`)).join('')}
+    </div>` : `<div class="empty">${freshDom.length ? `Objectif du jour atteint : ${callsToday} appel${callsToday > 1 ? 's' : ''} noté${callsToday > 1 ? 's' : ''}.` : 'Tous tes prospects ont été appelés au moins une fois.'}</div>`}
+    ${freshDom.length > todo.length ? `<button class="btn block ghost" style="margin-top:10px" data-goto="list" data-status="nouveau">Voir les ${freshDom.length} pas encore appelés</button>` : ''}
     ${sec('Rendez-vous', rdvs, 'Aucun rendez-vous programmé.')}
-    ${soon.length ? sec('Rappels des prochains jours', soon.slice(0, 10), '') : ''}
-    <h2>À appeler ensuite<span class="count">${fresh.length}</span></h2>
-    ${fresh.length ? `<div class="list">${fresh.slice(0, 8).map(p => prospectCard(p, p.priority ? `<span class="badge b-nouveau">Priorité ${esc(p.priority)}</span>` : '')).join('')}</div>
-      ${fresh.length > 8 ? `<button class="btn block ghost" style="margin-top:10px" data-goto="list" data-status="nouveau">Voir les ${fresh.length} nouveaux</button>` : ''}`
-      : '<div class="empty">Tous tes prospects ont été appelés au moins une fois.</div>'}`;
+    ${soon.length ? sec('Rappels des prochains jours', soon.slice(0, 10), '') : ''}`;
 }
 
 function filteredList() {
@@ -388,7 +409,7 @@ function viewData() {
       <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Numérika Prospect · v1 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Numérika Prospect · v3 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -396,17 +417,19 @@ function bindView() {
   const v = $('#view');
   const lq = $('#listQ', v);
   if (lq) lq.oninput = e => { S.listQuery = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#listQ'); n.focus(); n.setSelectionRange(pos, pos); };
+  const tg = $('#todayGoal', v); if (tg) tg.onchange = async e => { S.dailyGoal = +e.target.value; await saveMeta('dailyGoal', S.dailyGoal); render(); };
   const ls = $('#listSort', v); if (ls) ls.onchange = e => { S.listSort = e.target.value; render(); };
   const wq = $('#whoQ', v);
   if (wq) { wq.oninput = e => { S.whoQuery = e.target.value; $('#whoRes').innerHTML = whoResults(); }; if (!S.whoQuery) setTimeout(() => wq.focus(), 50); }
 }
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-open],[data-log],[data-dom],[data-st],[data-act],[data-preload],[data-goto],[data-close],[data-oc],[data-ch],[data-quick],[data-when],[data-delcall]');
+  const t = e.target.closest('[data-open],[data-log],[data-tdom],[data-dom],[data-st],[data-act],[data-preload],[data-goto],[data-close],[data-oc],[data-ch],[data-quick],[data-when],[data-delcall]');
   if (!t) return;
   const d = t.dataset;
   if (d.close !== undefined) return closeSheet();
   if (d.open) return openProspect(d.open);
   if (d.log) return openLog(d.log, d.channel);
+  if (d.tdom) { S.todayDomain = d.tdom; return render(); }
   if (d.dom) { S.listDomain = d.dom; return render(); }
   if (d.st) { S.listStatus = d.st; return render(); }
   if (d.goto) { S.tab = d.goto; if (d.status) S.listStatus = d.status; return render(); }
