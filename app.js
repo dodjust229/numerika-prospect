@@ -396,7 +396,10 @@ function periodStats(r) {
   const out = { calls: cs.length, lists: {} };
   out.lists.calls = ids(() => true);
   out.lists.reached = ids(c => !['pasrepondu', 'invalide'].includes(c.outcome));
-  STAT_DEFS.forEach(([k, , oc]) => { if (oc) out.lists[k] = ids(c => oc.includes(c.outcome)); });
+  // Un statut changé à la main compte aussi dans la période (ex. client marqué payé sans appel).
+  const man = S.calls.filter(c => c.outcome === 'statut' && c.at.slice(0, 10) >= r.from && c.at.slice(0, 10) <= r.to);
+  const mo = c => c.status === 'pasjoint' ? 'pasrepondu' : c.status;
+  STAT_DEFS.forEach(([k, , oc]) => { if (oc) out.lists[k] = [...new Set([...cs.filter(c => oc.includes(c.outcome)), ...man.filter(c => oc.includes(mo(c)))].map(c => c.prospectId))]; });
   return out;
 }
 function rangeLabel(r) {
