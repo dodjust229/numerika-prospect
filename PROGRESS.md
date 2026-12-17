@@ -36,6 +36,18 @@
 - Note : les anciennes listes restent dans l'historique git du dépôt privé (non public).
 
 ### Restant (lots suivants)
-- Écran d'accueil, refonte graphite (partie B).
 - Comptes, synchronisation, équipe, notifications (lots 2 et 3).
 - « Agence / Entreprise » et « Catégorie » : pas de champ distinct dans les listes actuelles ; la recherche par nom et le domaine couvrent ce besoin pour l'instant.
+
+## Partie B (17/12/2026) — v7 puis v8
+
+### Fait
+- Écran d'accueil à l'ouverture : « Bonjour [Prénom], heureux de vous revoir en ligne. » (sans prénom : « Bonjour, heureux de vous revoir en ligne. »), bouton « Accéder à mon espace », chiffres réels de l'appareil (appels du jour, prospects jamais appelés, prochains RDV, rappels en attente), aperçu 7 jours. Chaque chiffre ouvre sa liste. Ligne honnête « Données sur cet appareil · pas encore synchronisées ». Le logo en haut ramène à l'accueil.
+- Refonte « graphite cinématique » : fond anthracite, cartes en verre dépoli, ombres et reflets discrets, typographie à empattement pour les titres, accent champagne, boutons qui s'enfoncent, cartes qui se soulèvent (souris), transitions douces. Stats : histogramme 7 jours et anneau de répartition.
+- Ordinateur (≥ 960 px) : accueil sur 2 colonnes, liste sur 2 colonnes, barre de navigation flottante. v8 corrige un débordement de la liste en 2 colonnes.
+- prefers-reduced-motion respecté. Aucune modification du schéma IndexedDB. Cache SW v8.
+
+### Tests (navigateur cloud, site en ligne, données de test)
+- OK téléphone 500×900 : accueil, les 5 cartes ouvrent la bonne liste, bouton → Aujourd'hui, logo → accueil, Prospects (recherche + effacer les filtres), Stats (période 7 jours, histogramme, chiffres).
+- OK ordinateur 1280×860 : accueil 2 colonnes, Aujourd'hui.
+- Non testé : accueil sans prénom à l'écran (vérifié dans le code), « Qui appelle ? » et « Données » après refonte (code non modifié, style seulement), hors ligne, vrai téléphone installé.

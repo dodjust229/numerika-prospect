@@ -215,7 +215,8 @@ body.is-home #app{padding-bottom:28px}
   main{padding:22px 24px 0}
   .bottom{bottom:16px;left:50%;right:auto;transform:translateX(-50%);width:560px;border:1px solid rgba(255,255,255,.08);border-radius:22px;padding-bottom:6px;box-shadow:0 20px 40px -16px rgba(0,0,0,.8)}
   #app{padding-bottom:110px}
-  .list{display:grid;grid-template-columns:1fr 1fr}
+  .list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  .list>*{min-width:0;margin:0}
   .home{display:grid;grid-template-columns:1.05fr 1fr;gap:20px 28px;align-items:start;padding-top:30px}
   .h-intro{grid-row:span 2;padding-top:20px}.h-hello{font-size:46px}
   .h-cta{width:auto;padding:16px 28px}.h-sync{justify-content:flex-start}
