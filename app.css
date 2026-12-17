@@ -36,16 +36,13 @@ h2 .count{background:var(--card2);color:var(--text);border-radius:999px;padding:
 .pros .meta{color:var(--muted);font-size:12.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pros .last{color:#c4cde2;font-size:12.5px;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .badge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:650;padding:3px 9px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
-.b-nouveau{background:rgba(147,160,189,.12);color:#c9d2e8;border-color:rgba(147,160,189,.25)}
-.b-pasjoint{background:rgba(95,107,136,.18);color:#aab4cc}
-.b-rappeler{background:rgba(245,185,66,.15);color:var(--gold);border-color:rgba(245,185,66,.35)}
-.b-interesse{background:rgba(45,226,196,.13);color:var(--teal);border-color:rgba(45,226,196,.35)}
-.b-grille{background:rgba(77,141,255,.15);color:#8db4ff;border-color:rgba(77,141,255,.35)}
-.b-rdv{background:rgba(167,123,255,.16);color:#c6a9ff;border-color:rgba(167,123,255,.4)}
-.b-client{background:rgba(53,217,139,.18);color:var(--green);border-color:rgba(53,217,139,.45)}
-.b-pasinteresse{background:rgba(255,93,108,.12);color:#ff8f9a;border-color:rgba(255,93,108,.3)}
-.b-equipe{background:rgba(255,138,61,.12);color:#ffb07a;border-color:rgba(255,138,61,.3)}
-.b-invalide{background:rgba(255,93,108,.08);color:#d77;border-color:rgba(255,93,108,.2)}
+/* Statuts : six couleurs du cahier des charges */
+.b-gray{background:rgba(147,160,189,.13);color:#c9d2e8;border-color:rgba(147,160,189,.3)}
+.b-yellow{background:rgba(245,205,66,.15);color:#f7d257;border-color:rgba(245,205,66,.4)}
+.b-blue{background:rgba(77,141,255,.16);color:#8db4ff;border-color:rgba(77,141,255,.42)}
+.b-green{background:rgba(53,217,139,.17);color:var(--green);border-color:rgba(53,217,139,.45)}
+.b-violet{background:rgba(167,123,255,.17);color:#c6a9ff;border-color:rgba(167,123,255,.45)}
+.b-red{background:rgba(255,93,108,.13);color:#ff8f9a;border-color:rgba(255,93,108,.38)}
 .due{font-size:12px;font-weight:700;color:var(--gold)}.due.late{color:var(--red)}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
@@ -130,3 +127,18 @@ details.more summary{font-weight:700;cursor:pointer;color:#c9d2e8}
 .goalbar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--gold),var(--gold2))}
 .goalset{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;font-size:13px;color:var(--muted);position:relative;z-index:1}
 .goalset select{width:auto;padding:7px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+
+/* v5 : filtres, stats cliquables, historique des statuts */
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 4px}
+.fsel{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted);font-weight:600}
+.fsel select,.fsel input,#manSt{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 8px;font-size:14px;color:var(--text);width:100%;min-width:0}
+.kpis4{grid-template-columns:repeat(4,1fr)}
+.kbtn{cursor:pointer;color:var(--text);transition:transform .12s,border-color .12s}
+.kbtn:active{transform:scale(.96)}.kbtn:hover{border-color:rgba(245,185,66,.4)}
+.rowbtn{width:100%;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:middle}
+.d-gray,.bar i.f-gray{background:#93a0bd}.d-yellow,.bar i.f-yellow{background:#f5cd42}.d-blue,.bar i.f-blue{background:var(--blue)}
+.d-green,.bar i.f-green{background:var(--green)}.d-violet,.bar i.f-violet{background:var(--violet)}.d-red,.bar i.f-red{background:var(--red)}
+.trail{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+.trail span{display:inline-flex;flex-direction:column;gap:2px}.trail small{font-size:10px;color:var(--dim)}.trail i{color:var(--dim);font-style:normal}
+@media (max-width:360px){.kpis4{grid-template-columns:repeat(2,1fr)}}

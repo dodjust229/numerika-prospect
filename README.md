@@ -5,7 +5,7 @@ dans le navigateur du téléphone (IndexedDB) ; rien n'est envoyé à un serveur
 
 - `index.html`, `app.css`, `app.js` : l'application (aucune dépendance, aucune étape de build)
 - `sw.js` : mode hors connexion
-- `data/immobilier-grand-cotonou.json` : liste à charger (agences immobilières, numéros publics des fiches Google)
+- Les listes de prospects ne sont plus dans le dépôt ni sur le site : on les importe depuis un fichier (onglet Données)
 - `modele-import-prospects.csv` : format d'import (séparateur `;`)
 
 ## Format d'import

@@ -2,39 +2,43 @@
 'use strict';
 
 /* ---------- Constantes ---------- */
+// Les clés d'origine sont gardées (données déjà enregistrées) ; libellés et couleurs suivent le cahier des charges.
 const STATUS = {
-  nouveau:      { label: 'Nouveau',          cls: 'b-nouveau' },
-  pasjoint:     { label: 'Pas joint',        cls: 'b-pasjoint' },
-  rappeler:     { label: 'À rappeler',       cls: 'b-rappeler' },
-  interesse:    { label: 'Intéressé',        cls: 'b-interesse' },
-  grille:       { label: 'Grille envoyée',   cls: 'b-grille' },
-  rdv:          { label: 'Rendez-vous',      cls: 'b-rdv' },
-  client:       { label: 'Client',           cls: 'b-client' },
-  equipe:       { label: 'Déjà équipé',      cls: 'b-equipe' },
-  pasinteresse: { label: 'Pas intéressé',    cls: 'b-pasinteresse' },
-  invalide:     { label: 'Numéro invalide',  cls: 'b-invalide' }
+  nouveau:      { label: 'À traiter',              cls: 'b-gray',   g: 'traiter' },
+  pasjoint:     { label: 'Sans réponse',           cls: 'b-gray',   g: 'traiter' },
+  rappeler:     { label: 'À rappeler',             cls: 'b-gray',   g: 'traiter' },
+  invalide:     { label: 'Numéro invalide',        cls: 'b-gray',   g: 'traiter' },
+  interesse:    { label: 'Prospect chaud',         cls: 'b-yellow', g: 'chaud' },
+  grille:       { label: 'Chaud · grille envoyée', cls: 'b-yellow', g: 'chaud' },
+  rdv:          { label: 'Rendez-vous',            cls: 'b-blue',   g: 'rdv' },
+  client:       { label: 'Client converti',        cls: 'b-green',  g: 'converti' },
+  paye:         { label: 'Client payé',            cls: 'b-violet', g: 'paye' },
+  pasinteresse: { label: 'Refusé',                 cls: 'b-red',    g: 'refuse' },
+  equipe:       { label: 'Refusé · déjà équipé',   cls: 'b-red',    g: 'refuse' }
 };
-const CLOSED = ['client', 'equipe', 'pasinteresse', 'invalide'];
+const GROUPS = { traiter: 'À traiter / non qualifiés', chaud: 'Prospects chauds', rdv: 'Rendez-vous', converti: 'Clients convertis', paye: 'Clients payés', refuse: 'Refusés' };
+const CLOSED = ['client', 'paye', 'equipe', 'pasinteresse', 'invalide'];
 const OUTCOMES = [
   { k: 'pasrepondu',   label: 'Pas répondu',      sub: 'Sonne sans réponse',  status: 'pasjoint',     needs: 'opt' },
   { k: 'rappeler',     label: 'À rappeler',       sub: 'Date et heure',       status: 'rappeler',     needs: 'callback' },
-  { k: 'interesse',    label: 'Intéressé',        sub: 'Veut en savoir plus', status: 'interesse',    needs: 'opt' },
+  { k: 'interesse',    label: 'Intéressé',        sub: 'Prospect chaud',      status: 'interesse',    needs: 'opt' },
   { k: 'grille',       label: 'Grille envoyée',   sub: 'Attend son retour',   status: 'grille',       needs: 'opt' },
   { k: 'rdv',          label: 'Rendez-vous',      sub: 'Date et lieu',        status: 'rdv',          needs: 'rdv' },
-  { k: 'equipe',       label: 'A déjà un site',   sub: 'Ou une équipe',       status: 'equipe' },
-  { k: 'pasinteresse', label: 'Pas intéressé',    sub: 'Ne pas insister',     status: 'pasinteresse' },
+  { k: 'pasinteresse', label: 'Refuse',           sub: 'Ne pas insister',     status: 'pasinteresse' },
+  { k: 'equipe',       label: 'A déjà un site',   sub: 'Refus, déjà équipé',  status: 'equipe' },
   { k: 'invalide',     label: 'Mauvais numéro',   sub: 'Hors service',        status: 'invalide' },
-  { k: 'client',       label: 'Client gagné',     sub: 'Devis accepté',       status: 'client' },
+  { k: 'client',       label: 'Client converti',  sub: 'A accepté',           status: 'client' },
+  { k: 'paye',         label: 'Paiement reçu',    sub: 'Client payé',         status: 'paye' },
   { k: 'note',         label: 'Simple note',      sub: 'Sans changer le statut', status: null, needs: 'opt' }
 ];
+// Entrée de journal « statut changé à la main » : pas un appel, mais garde l'historique.
+const isCall = c => c.outcome !== 'note' && c.outcome !== 'statut';
 const OUT = Object.fromEntries(OUTCOMES.map(o => [o.k, o]));
+OUT.statut = { k: 'statut', label: 'Statut changé à la main', status: null };
 const CHANNELS = { sortant: "J'ai appelé", entrant: "Il m'a rappelé", whatsapp: 'WhatsApp' };
+const CH_LABEL = { ...CHANNELS, manuel: 'Modifié à la main' };
 const QUICK_NOTES = ['Parler au responsable', 'Rappeler après 15 h', 'Envoyer la grille sur WhatsApp', 'Veut voir des exemples', 'Budget serré', 'Occupé, rappeler', 'A demandé un devis', 'Site en maintenance'];
 const DEFAULT_DOMAINS = ['Immobilier', "Salles d'événements", 'Restauration', 'Commerce', 'Santé', 'Éducation', 'Autre'];
-const PRELOADS = [
-  { file: 'data/btp-architectes-grand-cotonou.json', label: 'BTP & architectes · Grand Cotonou (50)' },
-  { file: 'data/immobilier-grand-cotonou.json', label: 'Immobilier · Grand Cotonou (23 agences)' }
-];
 
 /* ---------- IndexedDB ---------- */
 let db;
@@ -66,8 +70,11 @@ const del = (s, k) => tx(s, 'readwrite', st => st.delete(k));
 function putMany(s, arr) { return tx(s, 'readwrite', st => { arr.forEach(v => st.put(v)); }); }
 
 /* ---------- État ---------- */
-const S = { prospects: [], calls: [], domains: [...DEFAULT_DOMAINS], seq: 0, lastBackup: null,
-  tab: 'today', dailyGoal: 20, todayDomain: 'Tous', listDomain: 'Tous', listStatus: 'tous', listQuery: '', listSort: 'num', whoQuery: '' };
+const S = { userName: '', bossPhone: '', prospects: [], calls: [], domains: [...DEFAULT_DOMAINS], seq: 0, lastBackup: null,
+  tab: 'today', dailyGoal: 20, todayDomain: 'Tous', listDomain: 'Tous', listStatus: 'tous', listCity: 'Toutes', listPrio: 'Toutes', listPeriod: 'tout', listQuery: '', listSort: 'num', whoQuery: '',
+  statPeriod: '1', statFrom: '', statTo: '' };
+const LIST_KEYS = ['listDomain', 'listStatus', 'listCity', 'listPrio', 'listPeriod', 'listQuery', 'listSort'];
+const saveFilters = () => saveMeta('listFilters', Object.fromEntries(LIST_KEYS.map(k => [k, S[k]])));
 async function loadAll() {
   S.prospects = await getAll('prospects');
   S.calls = await getAll('calls');
@@ -77,6 +84,13 @@ async function loadAll() {
   S.seq = m.seq || S.prospects.reduce((a, p) => Math.max(a, p.num || 0), 0);
   S.lastBackup = m.lastBackup || null;
   if (m.dailyGoal) S.dailyGoal = m.dailyGoal;
+  S.bossPhone = m.bossPhone || '';
+  if (m.listFilters) LIST_KEYS.forEach(k => { if (m.listFilters[k] !== undefined) S[k] = m.listFilters[k]; });
+  // Prénom : un téléphone qui avait déjà des données (avant ce champ) est celui de Kevin ; un téléphone neuf reste sans prénom.
+  if (m.userName === undefined) {
+    S.userName = (S.prospects.length || S.calls.length || m.seq) ? 'Kevin' : '';
+    await saveMeta('userName', S.userName);
+  } else S.userName = m.userName;
 }
 const saveMeta = (key, value) => put('meta', { key, value });
 async function saveDomains() { await saveMeta('domains', S.domains); }
@@ -212,16 +226,16 @@ function viewToday() {
   const rdvs = S.prospects.filter(p => p.nextType === 'rdv' && p.nextAt && new Date(p.nextAt) >= new Date(now - 6 * 36e5)).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
   const prio = { A: 0, B: 1, C: 2 };
   const fresh = S.prospects.filter(p => p.status === 'nouveau').sort((a, b) => (prio[a.priority] ?? 3) - (prio[b.priority] ?? 3) || a.num - b.num);
-  const callsToday = S.calls.filter(c => c.at.slice(0, 10) === today && c.outcome !== 'note').length;
+  const callsToday = S.calls.filter(c => c.at.slice(0, 10) === today && isCall(c)).length;
   const hot = S.prospects.filter(p => ['interesse', 'grille', 'rdv'].includes(p.status)).length;
   const h = now.getHours();
-  const hello = h < 12 ? 'Bonjour Kevin' : h < 18 ? 'Bon après-midi Kevin' : 'Bonsoir Kevin';
+  const hello = (h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir') + (S.userName ? ' ' + esc(S.userName) : '');
   if (!S.prospects.length) {
     return `<div class="card hero"><div class="sub">${hello}</div><div class="big">Aucun prospect pour l'instant</div>
-      <div class="sub">Charge une liste de prospects ou importe un fichier pour commencer.</div>
+      <div class="sub">Importe ta liste de prospects (fichier CSV ou JSON) pour commencer.</div>
       <div class="sec-actions" style="margin-top:14px">
-        ${PRELOADS.map((pl, i) => `<button class="btn ${i ? '' : 'primary'} block" data-preload="${i}">Charger : ${esc(pl.label)}</button>`).join('')}
-        <button class="btn block" data-act="import">Importer un fichier CSV ou JSON</button>
+        <button class="btn block primary" data-act="import">Importer un fichier CSV ou JSON</button>
+        ${S.userName ? '' : '<button class="btn block" data-act="profile">Mettre mon prénom</button>'}
       </div></div>`;
   }
   // « À appeler aujourd'hui » : rappels dus d'abord, puis les nouveaux par priorité jusqu'à l'objectif du jour.
@@ -263,35 +277,67 @@ function viewToday() {
     ${soon.length ? sec('Rappels des prochains jours', soon.slice(0, 10), '') : ''}`;
 }
 
+function inPeriod(at, key, from, to) {
+  if (!at) return false;
+  const d = at.slice(0, 10), today = dayKey(new Date());
+  if (key === 'custom') return (!from || d >= from) && (!to || d <= to);
+  const start = new Date(); start.setDate(start.getDate() - (+key) + 1);
+  return d >= dayKey(start) && d <= today;
+}
+function statusMatch(st, f) {
+  if (f === 'tous') return true;
+  if (f === 'ouverts') return !CLOSED.includes(st);
+  if (f.startsWith('g:')) return (STATUS[st] || STATUS.nouveau).g === f.slice(2);
+  return st === f;
+}
 function filteredList() {
   const q = S.listQuery.trim().toLowerCase();
+  const callDays = S.listPeriod === 'tout' || S.listPeriod === 'jamais' ? null :
+    new Set(S.calls.filter(c => isCall(c) && inPeriod(c.at, S.listPeriod)).map(c => c.prospectId));
   let arr = S.prospects.filter(p =>
     (S.listDomain === 'Tous' || p.domain === S.listDomain) &&
-    (S.listStatus === 'tous' || (S.listStatus === 'ouverts' ? !CLOSED.includes(p.status) : p.status === S.listStatus)) &&
+    (S.listCity === 'Toutes' || (p.city || '—') === S.listCity) &&
+    (S.listPrio === 'Toutes' || (p.priority || '—') === S.listPrio) &&
+    statusMatch(p.status, S.listStatus) &&
+    (S.listPeriod === 'tout' || (S.listPeriod === 'jamais' ? !S.calls.some(c => c.prospectId === p.id && isCall(c)) : callDays.has(p.id))) &&
     (!q || matchPhone(p, q) || [p.name, p.city, p.notes, p.lastSummary, String(p.num)].some(x => String(x || '').toLowerCase().includes(q))));
   const prio = { A: 0, B: 1, C: 2 };
   const sorts = {
     num: (a, b) => a.num - b.num,
     recent: (a, b) => (b.lastCallAt || '').localeCompare(a.lastCallAt || '') || a.num - b.num,
+    old: (a, b) => (a.lastCallAt || '0').localeCompare(b.lastCallAt || '0') || a.num - b.num,
     next: (a, b) => (a.nextAt || '9999').localeCompare(b.nextAt || '9999'),
     prio: (a, b) => (prio[a.priority] ?? 3) - (prio[b.priority] ?? 3) || a.num - b.num,
     name: (a, b) => a.name.localeCompare(b.name, 'fr')
   };
   return arr.sort(sorts[S.listSort] || sorts.num);
 }
+function sel(id, label, cur, opts) {
+  return `<label class="fsel"><span>${label}</span><select id="${id}">${opts.map(o => Array.isArray(o)
+    ? `<option value="${esc(o[0])}" ${String(cur) === String(o[0]) ? 'selected' : ''}>${esc(o[1])}</option>`
+    : `<optgroup label="${esc(o.group)}">${o.items.map(([v, l]) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
+}
 function viewList() {
-  const doms = ['Tous', ...S.domains.filter(d => S.prospects.some(p => p.domain === d))];
-  const cnt = d => d === 'Tous' ? S.prospects.length : S.prospects.filter(p => p.domain === d).length;
-  const sts = [['tous', 'Tous'], ['ouverts', 'En cours'], ...Object.entries(STATUS).map(([k, v]) => [k, v.label])];
+  const uniq = f => [...new Set(S.prospects.map(f))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const doms = uniq(p => p.domain || 'Autre');
+  const cities = uniq(p => p.city || '—');
+  const prios = uniq(p => p.priority || '—');
   const arr = filteredList();
-  return `<div class="search"><span>🔎</span><input id="listQ" type="search" placeholder="Nom, numéro, ville, note…" value="${esc(S.listQuery)}"></div>
-    <div class="chips">${doms.map(d => `<button class="chip ${S.listDomain === d ? 'on' : ''}" data-dom="${esc(d)}">${esc(d)} · ${cnt(d)}</button>`).join('')}</div>
-    <div class="chips">${sts.map(([k, l]) => `<button class="chip sm ${S.listStatus === k ? 'on' : ''}" data-st="${k}">${l}</button>`).join('')}</div>
+  const active = LIST_KEYS.some(k => k !== 'listSort' && S[k] !== { listDomain: 'Tous', listStatus: 'tous', listCity: 'Toutes', listPrio: 'Toutes', listPeriod: 'tout', listQuery: '' }[k]);
+  return `<div class="search"><span>🔎</span><input id="listQ" type="search" placeholder="Nom de l'entreprise ou numéro…" value="${esc(S.listQuery)}"></div>
+    <div class="filters">
+      ${sel('fDom', 'Domaine', S.listDomain, [['Tous', 'Tous'], ...doms.map(d => [d, d])])}
+      ${sel('fSt', 'Statut', S.listStatus, [['tous', 'Tous'], ['ouverts', 'En cours'],
+        { group: 'Par couleur', items: Object.entries(GROUPS).map(([k, l]) => ['g:' + k, l]) },
+        { group: 'Détail', items: Object.entries(STATUS).map(([k, v]) => [k, v.label]) }])}
+      ${sel('fCity', 'Ville', S.listCity, [['Toutes', 'Toutes'], ...cities.map(c => [c, c])])}
+      ${sel('fPrio', 'Priorité', S.listPrio, [['Toutes', 'Toutes'], ...prios.map(c => [c, c === '—' ? 'Sans' : c])])}
+      ${sel('fPer', 'Appelé', S.listPeriod, [['tout', 'Peu importe'], ['1', "Aujourd'hui"], ['7', '7 derniers jours'], ['30', '30 derniers jours'], ['jamais', 'Jamais appelé']])}
+      ${sel('listSort', 'Tri', S.listSort, [['num', 'N° de fiche'], ['recent', 'Dernier appel, récent'], ['old', 'Dernier appel, ancien'], ['next', 'Prochain rappel'], ['prio', 'Priorité'], ['name', 'Nom A→Z']])}
+    </div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 2px 10px">
       <span class="note">${arr.length} prospect${arr.length > 1 ? 's' : ''}</span>
-      <select id="listSort" class="chip sm" style="background:var(--card)">
-        ${[['num', 'Par n° de fiche'], ['next', 'Prochain rappel'], ['recent', 'Dernier appel'], ['prio', 'Priorité'], ['name', 'Nom A→Z']].map(([k, l]) => `<option value="${k}" ${S.listSort === k ? 'selected' : ''}>${l}</option>`).join('')}
-      </select></div>
+      ${active ? '<button class="chip sm" data-act="resetf">Effacer les filtres</button>' : ''}</div>
     <div class="list">${arr.map(p => prospectCard(p)).join('') || '<div class="empty">Aucun prospect ne correspond.</div>'}</div>`;
 }
 
@@ -333,56 +379,92 @@ function whoResults() {
   }).join('') + '</div>';
 }
 
+function statRange() {
+  const k = S.statPeriod, today = new Date();
+  if (k === 'custom') return { key: k, from: S.statFrom || dayKey(today), to: S.statTo || dayKey(today) };
+  const f = new Date(); f.setDate(f.getDate() - (+k) + 1);
+  return { key: k, from: dayKey(f), to: dayKey(today) };
+}
+// Indicateurs calculés depuis le journal réel. « Appels » compte des appels ; les autres comptent des prospects distincts.
+const STAT_DEFS = [
+  ['calls', 'Appels', null], ['reached', 'Prospects joints', null], ['noanswer', 'Sans réponse', ['pasrepondu']],
+  ['hot', 'Intéressés', ['interesse', 'grille']], ['refused', 'Refusés', ['pasinteresse', 'equipe']], ['rdv', 'Rendez-vous', ['rdv']],
+  ['client', 'Clients convertis', ['client']], ['paid', 'Clients payés', ['paye']]];
+function periodStats(r) {
+  const cs = S.calls.filter(c => isCall(c) && c.at.slice(0, 10) >= r.from && c.at.slice(0, 10) <= r.to);
+  const ids = f => [...new Set(cs.filter(f).map(c => c.prospectId))];
+  const out = { calls: cs.length, lists: {} };
+  out.lists.calls = ids(() => true);
+  out.lists.reached = ids(c => !['pasrepondu', 'invalide'].includes(c.outcome));
+  STAT_DEFS.forEach(([k, , oc]) => { if (oc) out.lists[k] = ids(c => oc.includes(c.outcome)); });
+  return out;
+}
+function rangeLabel(r) {
+  const d = x => new Date(x + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+  return r.from === r.to ? d(r.from) : `du ${d(r.from)} au ${d(r.to)}`;
+}
 function viewStats() {
   if (!S.prospects.length) return '<div class="empty">Les statistiques apparaîtront après tes premiers appels.</div>';
   const total = S.prospects.length;
-  const calls = S.calls.filter(c => c.outcome !== 'note');
-  const reached = calls.filter(c => !['pasrepondu', 'invalide'].includes(c.outcome)).length;
-  const contacted = S.prospects.filter(p => p.status !== 'nouveau').length;
+  const r = statRange(), st = periodStats(r);
   const days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return dayKey(d); });
-  const perDay = days.map(d => calls.filter(c => c.at.slice(0, 10) === d).length);
+  const perDay = days.map(d => S.calls.filter(c => isCall(c) && c.at.slice(0, 10) === d).length);
   const maxDay = Math.max(1, ...perDay);
-  const stRows = Object.entries(STATUS).map(([k, v]) => [v.label, S.prospects.filter(p => p.status === k).length, v.cls]).filter(r => r[1]);
-  const doms = S.domains.filter(d => S.prospects.some(p => p.domain === d));
-  const pct = (a, b) => b ? Math.round(a / b * 100) + ' %' : '—';
-  return `<div class="card hero"><div class="sub">Vue d'ensemble</div>
-      <div class="kpis">
-        <div class="kpi"><b>${total}</b><small>Prospects</small></div>
-        <div class="kpi"><b>${calls.length}</b><small>Appels</small></div>
-        <div class="kpi"><b>${pct(reached, calls.length)}</b><small>Joints</small></div>
-        <div class="kpi"><b>${pct(contacted, total)}</b><small>Couverts</small></div>
-      </div></div>
+  const grp = Object.entries(GROUPS).map(([g, l]) => [g, l, S.prospects.filter(p => (STATUS[p.status] || STATUS.nouveau).g === g).length]);
+  const gcls = { traiter: 'gray', chaud: 'yellow', rdv: 'blue', converti: 'green', paye: 'violet', refuse: 'red' };
+  const doms = [...new Set(S.prospects.map(p => p.domain))];
+  return `<div class="chips">${[['1', "Aujourd'hui"], ['7', '7 jours'], ['30', '30 jours'], ['custom', 'Période…']].map(([k, l]) => `<button class="chip sm ${S.statPeriod === k ? 'on' : ''}" data-sp="${k}">${l}</button>`).join('')}</div>
+    ${S.statPeriod === 'custom' ? `<div class="grid2" style="margin-bottom:10px"><label class="fsel"><span>Du</span><input type="date" id="spFrom" value="${r.from}"></label><label class="fsel"><span>Au</span><input type="date" id="spTo" value="${r.to}"></label></div>` : ''}
+    <div class="card hero"><div class="sub">Résultats ${rangeLabel(r)} · touche un chiffre pour voir la liste</div>
+      <div class="kpis kpis4">${STAT_DEFS.map(([k, l]) => `<button class="kpi kbtn" data-stat="${k}"><b>${k === 'calls' ? st.calls : st.lists[k].length}</b><small>${l}</small></button>`).join('')}</div>
+      <div class="note" style="margin-top:8px">Appels = nombre d'appels ; les autres chiffres = nombre de prospects.</div></div>
+    <div class="grid2" style="margin-top:12px">
+      <button class="btn teal" data-act="report" data-days="1">Rapport du jour</button>
+      <button class="btn teal" data-act="report" data-days="7">Rapport 7 jours</button>
+    </div>
+    <div class="note" style="text-align:center;margin-top:6px">${S.bossPhone ? "S'ouvre dans WhatsApp vers ton responsable, tu relis avant d'envoyer." : "S'ouvre dans WhatsApp, tu choisis à qui l'envoyer. Ajoute le numéro du responsable dans Données › Mon profil."}</div>
     <h2>Appels des 7 derniers jours</h2>
     <div class="card"><div style="display:flex;align-items:flex-end;gap:8px;height:120px">
       ${perDay.map((n, i) => `<div style="flex:1;text-align:center"><div style="font-size:12px;color:var(--muted)">${n}</div>
         <div style="height:${Math.round(n / maxDay * 80) + 4}px;border-radius:8px;background:linear-gradient(180deg,var(--gold),var(--gold2));margin-top:4px"></div>
-        <div style="font-size:11px;color:var(--dim);margin-top:4px">${new Date(days[i]).toLocaleDateString('fr-FR', { weekday: 'short' }).slice(0, 3)}</div></div>`).join('')}
+        <div style="font-size:11px;color:var(--dim);margin-top:4px">${new Date(days[i] + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'short' }).slice(0, 3)}</div></div>`).join('')}
     </div></div>
-    <h2>Où en sont tes prospects</h2>
-    <div class="card">${stRows.map(([l, n]) => `<div class="statrow"><span>${l}</span><b>${n}</b></div><div class="bar"><i style="width:${Math.round(n / total * 100)}%"></i></div>`).join('')}</div>
+    <h2>Où en sont tes ${total} prospects</h2>
+    <div class="card">${grp.map(([g, l, n]) => `<button class="statrow rowbtn" data-goto="list" data-status="g:${g}"><span><i class="dot d-${gcls[g]}"></i>${l}</span><b>${n}</b></button><div class="bar"><i class="f-${gcls[g]}" style="width:${Math.round(n / total * 100)}%"></i></div>`).join('')}</div>
     <h2>Par domaine</h2>
     ${doms.map(d => {
       const ps = S.prospects.filter(p => p.domain === d);
-      const ids = new Set(ps.map(p => p.id));
-      const cs = calls.filter(c => ids.has(c.prospectId));
-      const hot = ps.filter(p => ['interesse', 'grille', 'rdv'].includes(p.status)).length;
+      const cnt = g => ps.filter(p => (STATUS[p.status] || STATUS.nouveau).g === g).length;
       return `<div class="card" style="margin-bottom:10px"><div style="font-weight:700">${esc(d)}</div>
         <div class="grid3" style="margin-top:10px;text-align:center">
           <div><b style="font-size:18px">${ps.length}</b><div class="note">prospects</div></div>
-          <div><b style="font-size:18px">${cs.length}</b><div class="note">appels</div></div>
-          <div><b style="font-size:18px;color:var(--teal)">${hot}</b><div class="note">chauds</div></div>
+          <div><b style="font-size:18px;color:var(--gold)">${cnt('chaud')}</b><div class="note">chauds</div></div>
+          <div><b style="font-size:18px;color:var(--blue)">${cnt('rdv')}</b><div class="note">RDV</div></div>
         </div>
-        <div class="statrow"><span>RDV obtenus</span><b>${ps.filter(p => p.status === 'rdv' || cs.some(c => c.prospectId === p.id && c.outcome === 'rdv')).length}</b></div>
-        <div class="statrow"><span>Clients</span><b style="color:var(--green)">${ps.filter(p => p.status === 'client').length}</b></div>
-        <div class="statrow"><span>Déjà équipés / pas intéressés</span><b>${ps.filter(p => ['equipe', 'pasinteresse'].includes(p.status)).length}</b></div></div>`;
+        <div class="statrow"><span>Clients convertis / payés</span><b style="color:var(--green)">${cnt('converti')} / ${cnt('paye')}</b></div>
+        <div class="statrow"><span>Refusés</span><b>${cnt('refuse')}</b></div></div>`;
     }).join('')}`;
+}
+function openStatList(k) {
+  const r = statRange(), st = periodStats(r);
+  const def = STAT_DEFS.find(x => x[0] === k);
+  const ps = st.lists[k].map(byId).filter(Boolean).sort((a, b) => (b.lastCallAt || '').localeCompare(a.lastCallAt || ''));
+  const n = id => S.calls.filter(c => c.prospectId === id && isCall(c) && c.at.slice(0, 10) >= r.from && c.at.slice(0, 10) <= r.to).length;
+  openSheet(`<div class="sh-title">${def[1]} · ${k === 'calls' ? st.calls : ps.length}</div><div class="sh-sub">${rangeLabel(r)}${k === 'calls' ? ` · ${ps.length} prospect${ps.length > 1 ? 's' : ''} appelé${ps.length > 1 ? 's' : ''}` : ''}</div>
+    <div class="list" style="margin-top:12px">${ps.map(p => prospectCard(p, k === 'calls' ? `<span class="note">${n(p.id)} appel${n(p.id) > 1 ? 's' : ''}</span>` : '')).join('') || '<div class="empty">Personne sur cette période.</div>'}</div>
+    <button class="btn ghost block" style="margin-top:10px" data-close>Fermer</button>`);
 }
 
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
-  return `<h2>Ajouter des prospects</h2>
+  return `<h2>Mon profil</h2>
     <div class="card sec-actions">
-      ${PRELOADS.map((p, i) => `<button class="btn primary block" data-preload="${i}">Charger : ${esc(p.label)}</button>`).join('')}
+      <div class="field" style="margin:0"><label for="profName">Mon prénom</label><input id="profName" value="${esc(S.userName)}" placeholder="Ex. Jean"></div>
+      <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
+      <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
+    </div>
+    <h2>Ajouter des prospects</h2>
+    <div class="card sec-actions">
       <button class="btn block" data-act="import">Importer un fichier CSV ou JSON</button>
       <button class="btn block ghost" data-act="template">Télécharger le modèle CSV</button>
       <div class="note">Quand je te prépare une nouvelle liste de prospects, je te l'envoie dans ce format : tu l'importes ici et chaque numéro reçoit son nom d'entreprise. Les doublons (même numéro) sont fusionnés, rien n'est écrasé.</div>
@@ -409,31 +491,36 @@ function viewData() {
       <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Numérika Prospect · v3 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Numérika Prospect · v5 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
 function bindView() {
   const v = $('#view');
   const lq = $('#listQ', v);
-  if (lq) lq.oninput = e => { S.listQuery = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#listQ'); n.focus(); n.setSelectionRange(pos, pos); };
+  if (lq) lq.oninput = e => { S.listQuery = e.target.value; saveFilters(); const pos = e.target.selectionStart; render(); const n = $('#listQ'); n.focus(); n.setSelectionRange(pos, pos); };
   const tg = $('#todayGoal', v); if (tg) tg.onchange = async e => { S.dailyGoal = +e.target.value; await saveMeta('dailyGoal', S.dailyGoal); render(); };
-  const ls = $('#listSort', v); if (ls) ls.onchange = e => { S.listSort = e.target.value; render(); };
+  const fmap = { listSort: 'listSort', fDom: 'listDomain', fSt: 'listStatus', fCity: 'listCity', fPrio: 'listPrio', fPer: 'listPeriod' };
+  Object.entries(fmap).forEach(([id, key]) => { const el = $('#' + id, v); if (el) el.onchange = e => { S[key] = e.target.value; saveFilters(); render(); }; });
+  ['spFrom', 'spTo'].forEach(id => { const el = $('#' + id, v); if (el) el.onchange = e => { S[id === 'spFrom' ? 'statFrom' : 'statTo'] = e.target.value; render(); }; });
   const wq = $('#whoQ', v);
   if (wq) { wq.oninput = e => { S.whoQuery = e.target.value; $('#whoRes').innerHTML = whoResults(); }; if (!S.whoQuery) setTimeout(() => wq.focus(), 50); }
 }
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-open],[data-log],[data-tdom],[data-dom],[data-st],[data-act],[data-preload],[data-goto],[data-close],[data-oc],[data-ch],[data-quick],[data-when],[data-delcall]');
+  const t = e.target.closest('[data-open],[data-log],[data-tdom],[data-dom],[data-st],[data-act],[data-goto],[data-close],[data-stat],[data-sp],[data-oc],[data-ch],[data-quick],[data-when],[data-delcall]');
   if (!t) return;
   const d = t.dataset;
   if (d.close !== undefined) return closeSheet();
   if (d.open) return openProspect(d.open);
   if (d.log) return openLog(d.log, d.channel);
   if (d.tdom) { S.todayDomain = d.tdom; return render(); }
-  if (d.dom) { S.listDomain = d.dom; return render(); }
-  if (d.st) { S.listStatus = d.st; return render(); }
-  if (d.goto) { S.tab = d.goto; if (d.status) S.listStatus = d.status; return render(); }
-  if (d.preload) return loadPreload(+d.preload);
+  if (d.stat) return openStatList(d.stat);
+  if (d.sp) { S.statPeriod = d.sp; return render(); }
+  if (d.goto) {
+    S.tab = d.goto;
+    if (d.status) { LIST_KEYS.forEach(k => { if (k !== 'listSort') S[k] = { listDomain: 'Tous', listStatus: 'tous', listCity: 'Toutes', listPrio: 'Toutes', listPeriod: 'tout', listQuery: '' }[k]; }); S.listStatus = d.status; saveFilters(); }
+    render(); return window.scrollTo(0, 0);
+  }
   if (d.act) return actions[d.act] && actions[d.act](t);
 });
 document.querySelectorAll('.bottom button').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); });
@@ -450,8 +537,31 @@ const actions = {
   csvp: exportProspectsCsv,
   csvc: exportCallsCsv,
   adddom() { openDomainSheet(); },
-  wipe: wipeAll
+  wipe: wipeAll,
+  resetf() { LIST_KEYS.forEach(k => { if (k !== 'listSort') S[k] = { listDomain: 'Tous', listStatus: 'tous', listCity: 'Toutes', listPrio: 'Toutes', listPeriod: 'tout', listQuery: '' }[k]; }); saveFilters(); render(); },
+  profile() { S.tab = 'data'; render(); window.scrollTo(0, 0); $('#profName').focus(); },
+  async saveprofile() {
+    const raw = $('#profBoss').value.trim();
+    const phone = raw ? extractPhones(raw)[0] : '';
+    if (raw && !phone) { toast('Ce numéro WhatsApp ne semble pas complet'); return; }
+    S.userName = $('#profName').value.trim(); S.bossPhone = phone;
+    await saveMeta('userName', S.userName); await saveMeta('bossPhone', S.bossPhone);
+    render(); toast('Profil enregistré ✓');
+  },
+  report: t => sendReport(+t.dataset.days)
 };
+function reportText(days) {
+  const f = new Date(); f.setDate(f.getDate() - days + 1);
+  const r = { from: dayKey(f), to: dayKey(new Date()) }, st = periodStats(r);
+  return [`*Rapport Numérika Prospect*${S.userName ? ' · ' + S.userName : ''}`,
+    days === 1 ? `Journée du ${rangeLabel(r)}` : `Semaine ${rangeLabel(r)}`, '',
+    ...STAT_DEFS.map(([k, l]) => `${l} : ${k === 'calls' ? st.calls : st.lists[k].length}`), '',
+    `Portefeuille : ${S.prospects.length} prospects, dont ${S.prospects.filter(p => p.status === 'nouveau').length} pas encore appelés`].join('\n');
+}
+function sendReport(days) {
+  const base = S.bossPhone ? waHref(S.bossPhone) : 'https://wa.me/';
+  window.open(base + '?text=' + encodeURIComponent(reportText(days)), '_blank', 'noopener');
+}
 
 /* ---------- Feuilles (sheets) ---------- */
 function openSheet(html) { $('#sheetBody').innerHTML = html; const s = $('#sheet'); s.classList.remove('hidden'); s.setAttribute('aria-hidden', 'false'); $('.sheet-panel').scrollTop = 0; }
@@ -477,15 +587,25 @@ function openProspect(id) {
     ${info.length ? `<dl class="kv">${info.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${p.intro ? `<details class="more"><summary>Message d'introduction prévu</summary><div style="margin-top:8px;font-size:14px;white-space:pre-wrap">${esc(p.intro)}</div></details>` : ''}
     ${mapsUrl(p.maps) ? `<a class="btn block ghost" style="margin-top:10px" href="${esc(mapsUrl(p.maps))}" target="_blank" rel="noopener">Ouvrir la fiche Google Maps</a>` : ''}
+    <div class="field"><label for="manSt">Changer le statut à la main</label><div class="row">
+      <select id="manSt">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+      <button class="btn" id="btnManSt">Appliquer</button></div></div>
+    ${statusTrail(p) }
     <h2>Historique<span class="count">${calls.length}</span></h2>
-    ${calls.length ? `<div class="timeline">${calls.map(c => `<div class="tl"><div class="when">${fmtWhen(c.at)} · ${CHANNELS[c.channel] || ''}${c.phone ? ' · ' + fmtPhone(c.phone) : ''}</div>
-      <div class="what">${esc(OUT[c.outcome]?.label || c.outcome)}${c.nextAt ? ` <span class="note">→ ${c.outcome === 'rdv' ? 'RDV' : 'rappel'} ${fmtWhen(c.nextAt)}</span>` : ''}</div>
+    ${calls.length ? `<div class="timeline">${calls.map(c => `<div class="tl"><div class="when">${fmtWhen(c.at)} · ${CH_LABEL[c.channel] || ''}${c.phone ? ' · ' + fmtPhone(c.phone) : ''}</div>
+      <div class="what">${c.outcome === 'statut' ? 'Statut changé à la main : ' + esc(STATUS[c.status]?.label || '') : esc(OUT[c.outcome]?.label || c.outcome)}${c.nextAt ? ` <span class="note">→ ${c.outcome === 'rdv' ? 'RDV' : 'rappel'} ${fmtWhen(c.nextAt)}</span>` : ''}</div>
       ${c.summary ? `<div class="sum">${esc(c.summary)}</div>` : ''}
       <button class="chip sm" style="margin-top:6px" data-delcall="${c.id}">Supprimer</button></div>`).join('')}</div>` : '<div class="empty">Aucun appel noté pour l\'instant.</div>'}
     <button class="btn danger block" style="margin-top:16px" id="btnDelP">Supprimer cette fiche</button>
     <button class="btn ghost block" style="margin-top:6px" data-close>Fermer</button>`);
   $('#btnVcf1').onclick = () => { const txt = vcard([p]); shareFile(`contact-${slug(p.name)}.vcf`, txt, 'text/vcard'); };
   $('#btnEdit').onclick = () => openEdit(p.id);
+  $('#btnManSt').onclick = async () => {
+    const to = $('#manSt').value; if (to === p.status) { toast('Le statut est déjà celui-là'); return; }
+    const keep = to === 'rdv' && p.nextType === 'rdv' ? p.nextAt : null;
+    const c = { id: uid(), prospectId: p.id, at: localISO(new Date()), channel: 'manuel', phone: '', outcome: 'statut', status: to, summary: '', nextAt: keep, place: keep ? p.rdvPlace || '' : '' };
+    await put('calls', c); S.calls.push(c); await recompute(p); openProspect(p.id); render(); toast('Statut mis à jour ✓');
+  };
   $('#btnDelP').onclick = async () => {
     if (!confirm(`Supprimer la fiche « ${p.name} » et ses ${calls.length} appel(s) ?`)) return;
     await del('prospects', p.id); for (const c of calls) await del('calls', c.id);
@@ -508,6 +628,13 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// Suite des statuts de la fiche, tirée du journal (chaque changement avec sa date).
+function statusTrail(p) {
+  const steps = []; let cur = 'nouveau';
+  [...callsOf(p.id)].reverse().forEach(c => { const o = OUT[c.outcome]; const to = c.outcome === 'statut' ? c.status : o && o.status; if (to && to !== cur) { steps.push([c.at, to]); cur = to; } });
+  if (!steps.length) return '';
+  return `<div class="trail">${steps.map(([at, st]) => `<span>${badge(st)}<small>${fmtWhen(at)}</small></span>`).join('<i>›</i>')}</div>`;
+}
 function openLog(id, channel = 'sortant', phone) {
   const p = byId(id); if (!p) return;
   const st = { outcome: null, channel, phone: phone || (p.phones || [])[0] || '' };
@@ -570,9 +697,10 @@ async function recompute(p) {
   let status = 'nouveau', nextAt = null, nextType = null, place = '';
   for (const c of [...calls].reverse()) {
     const o = OUT[c.outcome]; if (!o) continue;
-    if (o.status) status = o.status;
-    if (o.status || c.nextAt) {
-      nextAt = c.nextAt || null; nextType = c.nextAt ? (c.outcome === 'rdv' ? 'rdv' : 'rappel') : null; place = c.place || '';
+    const cst = c.outcome === 'statut' ? c.status : o.status;
+    if (cst) status = cst;
+    if (cst || c.nextAt) {
+      nextAt = c.nextAt || null; nextType = c.nextAt ? ((c.outcome === 'rdv' || cst === 'rdv') ? 'rdv' : 'rappel') : null; place = c.place || '';
     }
   }
   if (CLOSED.includes(status) && nextType !== 'rdv') { nextAt = null; nextType = null; }
@@ -675,14 +803,6 @@ $('#fileInput').onchange = async e => {
   const text = await file.text();
   try { await handleImportText(text, file.name); } catch (err) { toast('Fichier illisible : ' + err.message); }
 };
-async function loadPreload(i) {
-  try {
-    const r = await fetch(PRELOADS[i].file, { cache: 'no-cache' }).catch(() => caches.match(PRELOADS[i].file));
-    const res = r && r.ok ? r : await caches.match(PRELOADS[i].file);
-    if (!res) throw new Error('liste introuvable hors connexion');
-    await handleImportText(await res.text(), PRELOADS[i].file);
-  } catch (err) { toast('Impossible de charger la liste : ' + err.message); }
-}
 async function handleImportText(text, name) {
   let rows, defDomain = '';
   const trimmed = text.replace(/^\uFEFF/, '').trim();
@@ -789,7 +909,7 @@ function exportCallsCsv() {
   const rows = [['date', 'numero_fiche', 'entreprise', 'domaine', 'telephone', 'canal', 'resultat', 'resume', 'prochaine_date', 'lieu']];
   for (const c of [...S.calls].sort((a, b) => a.at.localeCompare(b.at))) {
     const p = byId(c.prospectId) || {};
-    rows.push([c.at.replace('T', ' '), p.num, p.name, p.domain, c.phone ? fmtPhone(c.phone) : '', CHANNELS[c.channel], OUT[c.outcome]?.label, c.summary, (c.nextAt || '').replace('T', ' '), c.place]);
+    rows.push([c.at.replace('T', ' '), p.num, p.name, p.domain, c.phone ? fmtPhone(c.phone) : '', CH_LABEL[c.channel], c.outcome === 'statut' ? 'Statut : ' + (STATUS[c.status]?.label || '') : OUT[c.outcome]?.label, c.summary, (c.nextAt || '').replace('T', ' '), c.place]);
   }
   download(`journal-appels-${stamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
 }
