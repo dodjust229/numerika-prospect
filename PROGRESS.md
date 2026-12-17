@@ -50,4 +50,5 @@
 ### Tests (navigateur cloud, site en ligne, données de test)
 - OK téléphone 500×900 : accueil, les 5 cartes ouvrent la bonne liste, bouton → Aujourd'hui, logo → accueil, Prospects (recherche + effacer les filtres), Stats (période 7 jours, histogramme, chiffres).
 - OK ordinateur 1280×860 : accueil 2 colonnes, Aujourd'hui.
-- Non testé : accueil sans prénom à l'écran (vérifié dans le code), « Qui appelle ? » et « Données » après refonte (code non modifié, style seulement), hors ligne, vrai téléphone installé.
+- Testé ensuite en v8 (téléphone) : Données (sauvegarde .json téléchargée, import CSV 1 ligne + suppression, profil enregistré), accueil sans prénom, « Qui appelle ? » (01 97 01 63 51 → HOPE BTP).
+- Non testé : hors ligne, vrai téléphone installé, boutons de rapport WhatsApp (non cliqués).
