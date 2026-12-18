@@ -8,7 +8,7 @@ const STATUS = {
   pasjoint:     { label: 'Sans réponse',           cls: 'b-gray',   g: 'traiter' },
   rappeler:     { label: 'À rappeler',             cls: 'b-gray',   g: 'traiter' },
   invalide:     { label: 'Numéro invalide',        cls: 'b-gray',   g: 'traiter' },
-  interesse:    { label: 'Prospect chaud',         cls: 'b-yellow', g: 'chaud' },
+  interesse:    { label: 'Prospect chaud',         cls: 'b-green',  g: 'chaud' },
   grille:       { label: 'Chaud · grille envoyée', cls: 'b-yellow', g: 'chaud' },
   rdv:          { label: 'Rendez-vous',            cls: 'b-blue',   g: 'rdv' },
   client:       { label: 'Client converti',        cls: 'b-green',  g: 'converti' },
@@ -702,12 +702,12 @@ function openSheet(html) { S.openId = null; if (!(history.state && history.state
 /* ---------- Globe : repères par zone ---------- */
 function globePins() {
   if (!window.NPGlobe) return;
-  const colors = { traiter: '#8b909a', chaud: '#e2c05c', rdv: '#7aa2e8', converti: '#62c792', paye: '#a98fe6', refuse: '#e5747e' };
+  const colors = { nouveau: '#8b909a', pasjoint: '#8b909a', rappeler: '#8b909a', invalide: '#8b909a', interesse: '#62c792', grille: '#e2c05c', rdv: '#7aa2e8', client: '#62c792', paye: '#a98fe6', pasinteresse: '#e5747e', equipe: '#e5747e' };
   const pins = [];
   S.prospects.forEach(p => {
     const z = zoneOf(p); if (z.lat == null || z.lon == null) return;
-    const group = (STATUS[p.status] || STATUS.nouveau).g;
-    pins.push({ label: p.id, name: p.name, zone: z.label, lat: z.lat, lon: z.lon, n: 1, color: colors[group] || colors.traiter, status: p.status, exact: z.exact });
+    const status = STATUS[p.status] ? p.status : 'nouveau';
+    pins.push({ label: p.id, name: p.name, zone: z.label, lat: z.lat, lon: z.lon, n: 1, color: colors[status] || colors.nouveau, status, exact: z.exact });
   });
   NPGlobe.setPins(pins);
 }
