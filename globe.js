@@ -1,39 +1,118 @@
-/* Numérika Prospect : globe 3D en arrière-plan (canvas 2D + d3-geo, hors ligne, aucun WebGL). */
+/* Numérika Prospect — globe holographique (v10). Terre en WebGL (texture + relief NASA, hors ligne),
+   calque 2D par-dessus pour frontières, Bénin, repères, arcs, balise et anneaux. Repli 2D sans WebGL. */
 (function () {
   'use strict';
-  var d3 = window.d3, GEO = window.NP_GEO, cv = document.getElementById('globe');
-  if (!d3 || !d3.geoOrthographic || !GEO || !cv || !cv.getContext) { document.body.classList.add('no-globe'); window.NPGlobe = null; return; }
+  var d3 = window.d3, GEO = window.NP_GEO, cv = document.getElementById('globe'), gc = document.getElementById('globe-gl');
+  if (!d3 || !d3.geoOrthographic || !GEO || !cv || !cv.getContext) { document.body.classList.add('no-globe'); return; }
   var ctx = cv.getContext('2d'), base = document.createElement('canvas'), bctx = base.getContext('2d');
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   var proj = d3.geoOrthographic().clipAngle(90).precision(0.4), bpath = d3.geoPath(proj, bctx);
   var grat = d3.geoGraticule10(), sphere = { type: 'Sphere' };
-  var benin = GEO.features.filter(function (f) { return f.id === '204'; });
-  var HUB = [2.41833, 6.36536]; /* Cotonou */
-  /* Liaisons décoratives (effet électrique) : capitales voisines, pas des données */
+  var benin = { type: 'FeatureCollection', features: GEO.features.filter(function (f) { return f.id === '204'; }) };
+  var HUB = [2.41833, 6.36536]; /* centre de Cotonou (GeoNames) */
+  /* Lomé, Lagos, Accra, Niamey, Ouagadougou, Abidjan, Abuja : liaisons décoratives */
   var LINKS = [[1.2228, 6.1319], [3.3792, 6.5244], [-0.1870, 5.6037], [2.1098, 13.5116], [-1.5197, 12.3714], [-4.0083, 5.3600], [7.4951, 9.0579]];
-  var W = 0, H = 0, M = 0, DPR = 1, cur = { r: [-60, -5], k: 0.3, y: 0.42 }, dirty = true, pins = [], drawn = [], focusP = null, onPin = null, tw = null, mode = 'home';
+  var W = 0, H = 0, M = 0, DPR = 1, GDPR = 1, cur = { r: [-60, -5], k: 0.3, y: 0.42 }, dirty = true, pins = [], drawn = [];
+  var focusP = null, focusRoute = '', start = { p: HUB, label: 'Centre de Cotonou' }, onPin = null, tw = null;
+  var mode = 'home', screen = 'home', full = false, glow = 0, glowT = 0, lastDraw = 0, beacon = null;
   var HOME = function () { return { r: [-2.3, -7.6], k: 0.52, y: 0.23 }; };
   function setProj(v) { proj.rotate([v.r[0], v.r[1], 0]).scale(v.k * M).translate([W / 2, v.y * H]); }
-  function size() {
-    DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight; M = Math.min(W, H);
-    cv.width = base.width = Math.round(W * DPR); cv.height = base.height = Math.round(H * DPR);
-    cv.style.width = W + 'px'; cv.style.height = H + 'px'; dirty = true;
+
+  /* ---------- WebGL : la Terre (lancer de rayon sur un quad plein écran, même projection que d3) ---------- */
+  var gl = null, prog = null, U = {}, texOk = 0;
+  var VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+  var FS = [
+    '#ifdef GL_FRAGMENT_PRECISION_HIGH','precision highp float;','#else','precision mediump float;','#endif',
+    'uniform sampler2D tc,tr;uniform vec2 c;uniform float R,l0,p0,t,k,g;',
+    'const float PI=3.14159265;',
+    'vec2 ll(vec2 q){float z=sqrt(max(0.,1.-dot(q,q)));vec3 v=vec3(z,q.x,q.y);float cp=cos(p0),sp=sin(p0);',
+    ' float x=v.x*cp+v.z*sp,zz=v.z*cp-v.x*sp;return vec2(atan(v.y,x)-l0,asin(clamp(zz,-1.,1.)));}',
+    'vec2 uv(vec2 a){return vec2(fract(a.x/(2.*PI)+.5),.5-a.y/PI);}',
+    'float hgt(vec2 q){return texture2D(tr,uv(ll(q))).r;}',
+    'void main(){',
+    ' vec2 q=(gl_FragCoord.xy-c)/R;float r2=dot(q,q),r=sqrt(r2);vec3 cy=vec3(.32,.86,1.);',
+    ' if(r2>1.){float a=pow(clamp(1.-(r-1.)/.16,0.,1.),2.6)*(.55+.45*g);gl_FragColor=vec4(cy*a,a);return;}',
+    ' float z=sqrt(1.-r2);vec2 L=ll(q);vec2 st=uv(L);vec3 col=texture2D(tc,st).rgb;float h=texture2D(tr,st).r;',
+    ' float e=1.6/R;float hx=hgt(q+vec2(e,0.)),hy=hgt(q+vec2(0.,e));',
+    ' vec3 n=normalize(vec3(q.x,q.y,z)-vec3(hx-h,hy-h,0.)*2.2);',
+    ' vec3 Ld=normalize(vec3(-.45,.55,.75));float dif=max(dot(n,Ld),0.);',
+    ' float sea=1.-smoothstep(.0,.035,h);',
+    ' col=pow(col,vec3(1.1))*vec3(.78,.95,1.1);float lum=dot(col,vec3(.3,.59,.11));',
+    ' col=mix(col,vec3(.05,.42,.62)*(.35+lum*1.6),.38);',
+    ' col*=.32+dif*.95;',
+    ' vec3 hv=normalize(Ld+vec3(0.,0.,1.));col+=sea*pow(max(dot(n,hv),0.),40.)*vec3(.5,.85,1.)*.55;',
+    ' col+=(1.-sea)*h*vec3(.10,.30,.32)*dif;',
+    ' float dg=57.2958/(R*max(z,.18));float lat=L.y*57.2958,lon=L.x*57.2958;',
+    ' float gl1=abs(fract(lat/10.+.5)-.5)*10.,gl2=abs(fract(lon/10.+.5)-.5)*10.*cos(L.y);',
+    ' float grid=max(1.-smoothstep(0.,dg*1.3,gl1),1.-smoothstep(0.,dg*1.3,gl2))*(1.-smoothstep(2.5,10.,k));',
+    ' col+=cy*grid*.32;',
+    ' float rim=pow(1.-z,2.6);col+=cy*rim*(.75+.6*g);',
+    ' float sw=fract(t*.07)*2.6-1.3;float band=exp(-pow((q.y-sw)*14.,2.));col+=cy*band*.10*(1.-smoothstep(2.5,10.,k));',
+    ' col+=cy*g*.18;',
+    ' gl_FragColor=vec4(col,1.);}'
+  ].join('\n');
+  function initGL() {
+    if (!gc) return;
+    try { gl = gc.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true, powerPreference: 'low-power' }); } catch (e) { gl = null; }
+    if (!gl) return;
+    function sh(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+    try {
+      prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link');
+    } catch (e) { if (window.console) console.warn('globe GL', e); gl = null; return; }
+    gl.useProgram(prog);
+    var b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    var a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    ['tc', 'tr', 'c', 'R', 'l0', 'p0', 't', 'k', 'g'].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
+    gl.uniform1i(U.tc, 0); gl.uniform1i(U.tr, 1);
+    [['tex/earth-color.jpg', 0], ['tex/earth-relief.jpg', 1]].forEach(function (s) {
+      var img = new Image();
+      img.onload = function () {
+        if (!gl) return; var tx = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + s[1]); gl.bindTexture(gl.TEXTURE_2D, tx);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        texOk++; if (texOk === 2) { document.body.classList.add('globe-gl'); dirty = true; kick(); }
+      };
+      img.onerror = function () { gl = null; document.body.classList.remove('globe-gl'); dirty = true; kick(); };
+      img.src = s[0];
+    });
   }
+  function glReady() { return gl && texOk === 2; }
+  function drawGL(now) {
+    var t = proj.translate(), s = proj.scale(), r = proj.rotate();
+    gl.viewport(0, 0, gc.width, gc.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform2f(U.c, t[0] * GDPR, gc.height - t[1] * GDPR); gl.uniform1f(U.R, s * GDPR);
+    gl.uniform1f(U.l0, r[0] * Math.PI / 180); gl.uniform1f(U.p0, r[1] * Math.PI / 180);
+    gl.uniform1f(U.t, (now / 1000) % 1000); gl.uniform1f(U.k, cur.k); gl.uniform1f(U.g, glow);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  function size() {
+    DPR = Math.min(2, window.devicePixelRatio || 1); GDPR = Math.min(1.5, DPR); W = innerWidth; H = innerHeight; M = Math.min(W, H);
+    cv.width = base.width = Math.round(W * DPR); cv.height = base.height = Math.round(H * DPR);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    if (gc) { gc.width = Math.round(W * GDPR); gc.height = Math.round(H * GDPR); gc.style.width = W + 'px'; gc.style.height = H + 'px'; }
+    dirty = true;
+  }
+  /* Calque fixe (redessiné seulement quand la vue change) */
   function drawBase() {
-    setProj(cur); var c = bctx, k = proj.scale(), t = proj.translate();
+    setProj(cur); var c = bctx, k = proj.scale(), t = proj.translate(), g3 = glReady();
     c.setTransform(DPR, 0, 0, DPR, 0, 0); c.clearRect(0, 0, W, H);
-    var g = c.createRadialGradient(t[0] - k * .35, t[1] - k * .4, k * .1, t[0], t[1], k * 1.25);
-    g.addColorStop(0, 'rgba(70,140,220,.0)'); g.addColorStop(.8, 'rgba(60,170,255,.10)'); g.addColorStop(1, 'rgba(60,170,255,0)');
-    c.fillStyle = g; c.beginPath(); c.arc(t[0], t[1], k * 1.25, 0, 7); c.fill();
-    var o = c.createRadialGradient(t[0] - k * .3, t[1] - k * .35, k * .05, t[0], t[1], k);
-    o.addColorStop(0, '#163e6e'); o.addColorStop(.6, '#0c2546'); o.addColorStop(1, '#06122a');
-    c.beginPath(); bpath(sphere); c.fillStyle = o; c.fill();
-    c.beginPath(); bpath(grat); c.strokeStyle = 'rgba(120,200,255,.07)'; c.lineWidth = .6; c.stroke();
-    c.beginPath(); bpath(GEO); c.fillStyle = 'rgba(40,190,170,.20)'; c.fill();
-    c.strokeStyle = 'rgba(120,255,230,.42)'; c.lineWidth = .7; c.stroke();
-    c.beginPath(); bpath({ type: 'FeatureCollection', features: benin }); c.fillStyle = 'rgba(217,178,108,.42)'; c.fill();
+    if (!g3) { /* repli 2D */
+      var g = c.createRadialGradient(t[0] - k * .35, t[1] - k * .4, k * .1, t[0], t[1], k * 1.25);
+      g.addColorStop(0, 'rgba(70,140,220,.0)'); g.addColorStop(.8, 'rgba(60,170,255,.10)'); g.addColorStop(1, 'rgba(60,170,255,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(t[0], t[1], k * 1.25, 0, 7); c.fill();
+      var o = c.createRadialGradient(t[0] - k * .3, t[1] - k * .35, k * .05, t[0], t[1], k);
+      o.addColorStop(0, '#163e6e'); o.addColorStop(.6, '#0c2546'); o.addColorStop(1, '#06122a');
+      c.beginPath(); bpath(sphere); c.fillStyle = o; c.fill();
+      c.beginPath(); bpath(grat); c.strokeStyle = 'rgba(120,200,255,.07)'; c.lineWidth = .6; c.stroke();
+      c.beginPath(); bpath(GEO); c.fillStyle = 'rgba(40,190,170,.20)'; c.fill();
+    }
+    c.beginPath(); bpath(GEO); c.strokeStyle = g3 ? 'rgba(140,235,255,.26)' : 'rgba(120,255,230,.42)'; c.lineWidth = .7; c.stroke();
+    c.beginPath(); bpath(benin); c.fillStyle = g3 ? 'rgba(243,201,122,.16)' : 'rgba(217,178,108,.42)'; c.fill();
     c.shadowColor = '#f3c97a'; c.shadowBlur = 10; c.strokeStyle = '#f3c97a'; c.lineWidth = 1.3; c.stroke(); c.shadowBlur = 0;
-    c.beginPath(); bpath(sphere); c.strokeStyle = 'rgba(110,210,255,.35)'; c.lineWidth = 1.2; c.stroke();
+    if (!g3) { c.beginPath(); bpath(sphere); c.strokeStyle = 'rgba(110,210,255,.35)'; c.lineWidth = 1.2; c.stroke(); }
     dirty = false;
   }
   function vis(p) { var r = proj.rotate(); return d3.geoDistance(p, [-r[0], -r[1]]) < Math.PI / 2 - .02; }
@@ -46,9 +125,38 @@
     }
     ctx.beginPath(); var on = false;
     pts.forEach(function (q) { if (!q) { on = false; return; } if (on) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); on = true; } });
-    ctx.strokeStyle = 'rgba(120,230,255,.22)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.strokeStyle = 'rgba(120,230,255,.28)'; ctx.lineWidth = 1; ctx.stroke();
     var f = ((now / 2200) + t0) % 1, j = Math.floor(f * 24), q = pts[j];
     if (q) { ctx.beginPath(); ctx.arc(q[0], q[1], 2.2, 0, 7); ctx.fillStyle = 'rgba(190,250,255,.95)'; ctx.shadowColor = '#7fe9ff'; ctx.shadowBlur = 12; ctx.fill(); ctx.shadowBlur = 0; }
+  }
+  /* Arc du point de départ au prospect, tracé à l'écran pour rester visible même sur quelques kilomètres */
+  function route(now) {
+    if (!vis(start.p) || !vis(focusP)) return;
+    var a = proj(start.p), b = proj(focusP), dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); if (L < 4) return;
+    var h = Math.max(18, L * .45), cx = (a[0] + b[0]) / 2, cy2 = Math.min(a[1], b[1]) - h;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(cx, cy2, b[0], b[1]);
+    var gr = ctx.createLinearGradient(a[0], a[1], b[0], b[1]); gr.addColorStop(0, 'rgba(243,201,122,.85)'); gr.addColorStop(1, 'rgba(127,233,255,.95)');
+    ctx.strokeStyle = gr; ctx.lineWidth = 2; ctx.shadowColor = '#7fe9ff'; ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
+    var f = (now / 1600) % 1, u = 1 - f, px = u * u * a[0] + 2 * u * f * cx + f * f * b[0], py = u * u * a[1] + 2 * u * f * cy2 + f * f * b[1];
+    ctx.beginPath(); ctx.arc(px, py, 3, 0, 7); ctx.fillStyle = '#e9fbff'; ctx.shadowColor = '#7fe9ff'; ctx.shadowBlur = 14; ctx.fill(); ctx.shadowBlur = 0;
+    ctx.beginPath(); ctx.arc(a[0], a[1], 4, 0, 7); ctx.fillStyle = '#f3c97a'; ctx.fill();
+    ctx.font = '600 11px system-ui,sans-serif'; ctx.fillStyle = 'rgba(243,214,160,.95)'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.shadowColor = '#000'; ctx.shadowBlur = 6; ctx.fillText(start.label, a[0], a[1] + 8); ctx.shadowBlur = 0;
+  }
+  /* Anneaux de scan autour du globe (moitié arrière masquée par la sphère) */
+  function rings(now) {
+    var t = proj.translate(), R = proj.scale(); if (R > Math.max(W, H) * 1.2) return;
+    [[1.22, .30, -.32, 1, .5], [1.36, .44, .2, -1, .3]].forEach(function (g, i) {
+      var off = g[3] * now / (40 + i * 25);
+      ctx.save(); ctx.translate(t[0], t[1]); ctx.rotate(g[2]);
+      ctx.setLineDash([R * .06, R * .035]); ctx.lineDashOffset = off; ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(127,233,255,' + g[4] + ')';
+      ctx.beginPath(); ctx.ellipse(0, 0, R * g[0], R * g[1], 0, 0, Math.PI); ctx.stroke(); /* devant */
+      ctx.restore();
+      ctx.save(); ctx.translate(t[0], t[1]); ctx.beginPath(); ctx.rect(-W * 2, -H * 2, W * 4, H * 4); ctx.arc(0, 0, R, 0, 7, true); ctx.clip('evenodd');
+      ctx.rotate(g[2]); ctx.setLineDash([R * .06, R * .035]); ctx.lineDashOffset = off; ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(127,233,255,' + g[4] * .5 + ')';
+      ctx.beginPath(); ctx.ellipse(0, 0, R * g[0], R * g[1], 0, Math.PI, Math.PI * 2); ctx.stroke(); /* derrière */
+      ctx.restore();
+    });
   }
   function groups() { /* regroupe les repères trop proches à l'écran */
     var out = [];
@@ -59,15 +167,23 @@
     });
     return out;
   }
+  function wrap(a, b) { var d = b - a; d = ((d + 180) % 360 + 360) % 360 - 180; return a + d; }
   function frame(now) {
+    raf = 0;
+    var idle = !tw && !drag && !full && mode !== 'focus';
+    if (idle && screen !== 'home' && now - lastDraw < 30) { loop(); return; } /* écrans de lecture : ~30 images/s */
+    lastDraw = now;
     if (tw) {
       var e = Math.min(1, (now - tw.t0) / tw.ms), s = e < .5 ? 4 * e * e * e : 1 - Math.pow(-2 * e + 2, 3) / 2;
       cur = { r: [tw.a.r[0] + (tw.b.r[0] - tw.a.r[0]) * s, tw.a.r[1] + (tw.b.r[1] - tw.a.r[1]) * s], k: Math.exp(Math.log(tw.a.k) + (Math.log(tw.b.k) - Math.log(tw.a.k)) * s), y: tw.a.y + (tw.b.y - tw.a.y) * s };
       dirty = true; if (e >= 1) { var nx = tw.next; tw = null; if (nx) nx(); }
-    } else if (mode === 'home' && !drag && !reduce) { cur.r[0] -= .012; dirty = true; }
+    } else if (idle && screen !== 'still' && mode === 'home' && !reduce) { cur.r[0] -= screen === 'home' ? .012 : .008; dirty = true; }
+    glow = glowT ? Math.max(0, 1 - (now - glowT) / 1800) : 0;
     if (dirty) drawBase(); else setProj(cur);
+    if (glReady()) drawGL(now);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H); ctx.drawImage(base, 0, 0, W, H);
     var pulse = (Math.sin(now / 420) + 1) / 2;
+    rings(now);
     if (cur.k < 6) LINKS.forEach(function (b, i) { arc(HUB, b, i / LINKS.length, now); });
     drawn = groups();
     drawn.forEach(function (g) {
@@ -77,50 +193,131 @@
       ctx.fillStyle = '#16120b'; ctx.font = '700 10px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(g.n), g.x, g.y + .5);
       if (cur.k > 12 && !big) { ctx.font = '600 12px system-ui,sans-serif'; ctx.fillStyle = 'rgba(236,237,240,.9)'; ctx.textAlign = 'left'; ctx.fillText(g.items[0].label, g.x + r + 6, g.y); }
     });
+    beacon = null;
     if (focusP && vis(focusP)) {
-      var f = proj(focusP); ctx.beginPath(); ctx.arc(f[0], f[1], 10 + pulse * 14, 0, 7); ctx.strokeStyle = 'rgba(127,233,255,' + (.8 - pulse * .6) + ')'; ctx.lineWidth = 2; ctx.stroke();
+      if (!tw) route(now);
+      var f = proj(focusP), bh = 46;
+      var lg = ctx.createLinearGradient(0, f[1] - bh, 0, f[1]); lg.addColorStop(0, 'rgba(127,233,255,0)'); lg.addColorStop(1, 'rgba(127,233,255,.9)');
+      ctx.fillStyle = lg; ctx.fillRect(f[0] - 1.5, f[1] - bh, 3, bh);
+      [0, .5].forEach(function (o) { var ph = ((now / 1400) + o) % 1; ctx.beginPath(); ctx.arc(f[0], f[1], 6 + ph * 26, 0, 7); ctx.strokeStyle = 'rgba(127,233,255,' + (.9 - ph * .9) + ')'; ctx.lineWidth = 2; ctx.stroke(); });
       ctx.beginPath(); ctx.arc(f[0], f[1], 6, 0, 7); ctx.fillStyle = '#7fe9ff'; ctx.shadowColor = '#7fe9ff'; ctx.shadowBlur = 18; ctx.fill(); ctx.shadowBlur = 0;
+      beacon = { x: f[0], y: f[1] };
+      if (focusRoute && !tw) {
+        var txt = 'Itinéraire  ›'; ctx.font = '700 12px system-ui,sans-serif'; var pw = ctx.measureText(txt).width + 22, px = Math.min(W - pw - 8, f[0] + 16), py = f[1] - bh - 4;
+        ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(px, py, pw, 26, 13); else ctx.rect(px, py, pw, 26);
+        ctx.fillStyle = 'rgba(8,30,48,.82)'; ctx.fill(); ctx.strokeStyle = 'rgba(127,233,255,.8)'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#bff4ff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(txt, px + 11, py + 13.5);
+        beacon.pill = [px, py, pw, 26];
+      }
     }
-    if (!document.hidden && !reduce) raf = requestAnimationFrame(frame); else raf = 0;
+    loop();
+  }
+  function loop() {
+    if (document.hidden || reduce || raf) return;
+    if (tw || drag || focusP || full || screen !== 'still' || glow > 0) raf = requestAnimationFrame(frame);
   }
   var raf = 0; function kick() { if (!raf) raf = requestAnimationFrame(frame); }
-  function go(b, ms, next) { if (reduce || !ms) { cur = b; dirty = true; tw = null; if (next) next(); kick(); return; } tw = { a: { r: cur.r.slice(), k: cur.k, y: cur.y }, b: b, t0: performance.now(), ms: ms, next: next }; kick(); }
+  function go(b, ms, next) {
+    b = { r: [wrap(cur.r[0], b.r[0]), b.r[1]], k: b.k, y: b.y };
+    if (reduce || !ms) { cur = b; dirty = true; tw = null; if (next) next(); kick(); return; }
+    tw = { a: { r: cur.r.slice(), k: cur.k, y: cur.y }, b: b, t0: performance.now(), ms: ms, next: next }; kick();
+  }
   function at(lon, lat, k, y) { return { r: [-lon, -lat], k: k, y: y }; }
-  /* Glisser = tourner ; pincer ou molette = zoomer ; toucher un repère = ouvrir la zone */
+  function hitBeacon(x, y) {
+    if (!beacon || !focusRoute) return false;
+    var p = beacon.pill, inPill = p && x >= p[0] - 6 && x <= p[0] + p[2] + 6 && y >= p[1] - 6 && y <= p[1] + p[3] + 6;
+    if (inPill || Math.hypot(x - beacon.x, y - beacon.y) < 30) { window.open(focusRoute, '_blank', 'noopener'); return true; }
+    return false;
+  }
+
+  /* ---------- Toucher : glisser = tourner, pincer/molette = zoomer, toucher un repère = ouvrir la zone ---------- */
   var drag = null, ptrs = {};
-  cv.addEventListener('pointerdown', function (e) {
-    ptrs[e.pointerId] = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); tw = null;
+  function dragStart(e, cap) {
+    ptrs[e.pointerId] = [e.clientX, e.clientY]; if (cap) { try { cv.setPointerCapture(e.pointerId); } catch (x) {} }
     var ids = Object.keys(ptrs);
-    if (ids.length === 2) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]), k: cur.k, moved: 9 }; }
-    else drag = { x: e.clientX, y: e.clientY, r: cur.r.slice(), moved: 0 };
-  });
-  cv.addEventListener('pointermove', function (e) {
+    if (ids.length === 2) { tw = null; var a = ptrs[ids[0]], b = ptrs[ids[1]]; drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]), k: cur.k, moved: 9 }; }
+    else drag = { x: e.clientX, y: e.clientY, r: cur.r.slice(), moved: 0, soft: !cap };
+  }
+  function dragMove(e) {
     if (!drag || !ptrs[e.pointerId]) return; ptrs[e.pointerId] = [e.clientX, e.clientY]; var ids = Object.keys(ptrs);
-    if (drag.pinch && ids.length === 2) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; cur.k = Math.max(.35, Math.min(140, drag.k * Math.hypot(a[0] - b[0], a[1] - b[1]) / drag.pinch)); mode = 'free'; dirty = true; kick(); return; }
+    if (drag.pinch && ids.length === 2) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; cur.k = Math.max(.35, Math.min(140, drag.k * Math.hypot(a[0] - b[0], a[1] - b[1]) / drag.pinch)); if (mode !== 'focus') mode = 'free'; dirty = true; kick(); return; }
     if (drag.pinch) return;
     var dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
-    if (drag.moved < 5) return; mode = 'free';
+    if (drag.moved < 6) return;
+    if (drag.soft) { /* zone vide d'un écran : seul un geste horizontal tourne le globe, le vertical garde le défilement */
+      if (!drag.ok) { if (Math.abs(dx) < Math.abs(dy) * 1.3) { drag = null; delete ptrs[e.pointerId]; return; } drag.ok = true; }
+      dy = 0;
+    }
+    tw = null; if (mode !== 'focus') mode = 'free';
     cur.r[0] = drag.r[0] + dx * 57.3 / (cur.k * M); cur.r[1] = Math.max(-80, Math.min(80, drag.r[1] - dy * 57.3 / (cur.k * M)));
     dirty = true; kick();
-  });
+  }
   function up(e) {
     var d = drag; delete ptrs[e.pointerId]; if (Object.keys(ptrs).length) return; drag = null;
-    if (!d || d.moved >= 5) return; var hit = null, best = 26;
+    if (!d || d.moved >= 6 || d.soft) return;
+    if (hitBeacon(e.clientX, e.clientY)) return;
+    var hit = null, best = 26;
     drawn.forEach(function (g) { var dd = Math.hypot(g.x - e.clientX, g.y - e.clientY); if (dd < best) { best = dd; hit = g; } });
     if (!hit) return;
     if (hit.items.length > 1) { var p = proj.invert([hit.x, hit.y]); mode = 'free'; go(at(p[0], p[1], Math.min(140, cur.k * 5), cur.y), 900); }
-    else if (onPin) onPin(hit.items[0].label);
+    else if (onPin) { if (full) toggleFull(false); onPin(hit.items[0].label); }
   }
+  cv.addEventListener('pointerdown', function (e) { dragStart(e, true); });
+  cv.addEventListener('pointermove', dragMove);
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', function (e) { delete ptrs[e.pointerId]; drag = null; });
-  cv.addEventListener('wheel', function (e) { e.preventDefault(); tw = null; mode = 'free'; cur.k = Math.max(.35, Math.min(140, cur.k * Math.exp(-e.deltaY * .0015))); dirty = true; kick(); }, { passive: false });
+  cv.addEventListener('wheel', function (e) { e.preventDefault(); tw = null; if (mode !== 'focus') mode = 'free'; cur.k = Math.max(.35, Math.min(140, cur.k * Math.exp(-e.deltaY * .0015))); dirty = true; kick(); }, { passive: false });
+  /* Zones vides des écrans (hors accueil) : glissé horizontal = rotation, sans gêner boutons ni défilement */
+  var BUSY = 'button,a,input,select,textarea,label,summary,[data-open],[data-hw],[data-log],[data-act],[data-goto],[data-stat],.card,.chips,.bottom,.sheet,#globeBtn,[contenteditable]';
+  document.addEventListener('pointerdown', function (e) {
+    if (e.target === cv || full || screen === 'home' || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (!e.target.closest || e.target.closest(BUSY) || !e.target.closest('#app')) return;
+    dragStart(e, false);
+  });
+  document.addEventListener('pointermove', function (e) { if (drag && drag.soft) dragMove(e); });
+  document.addEventListener('pointerup', function (e) { if (drag && drag.soft) up(e); });
+  document.addEventListener('pointercancel', function (e) { if (drag && drag.soft) { delete ptrs[e.pointerId]; drag = null; } });
+
+  /* ---------- Plein écran d'exploration ---------- */
+  var btn = document.createElement('button');
+  btn.id = 'globeBtn'; btn.type = 'button'; btn.setAttribute('aria-label', 'Explorer le globe en plein écran'); btn.setAttribute('aria-pressed', 'false');
+  btn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="12" cy="12" rx="4" ry="9" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 9h17M3.5 15h17" stroke="currentColor" stroke-width="1.3"/></svg>';
+  document.body.appendChild(btn);
+  var before = null;
+  function toggleFull(on) {
+    full = on; document.body.classList.toggle('globe-full', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.setAttribute('aria-label', on ? "Revenir à l'application" : 'Explorer le globe en plein écran');
+    if (on) { before = { r: cur.r.slice(), k: cur.k, y: cur.y }; mode = 'free'; go({ r: cur.r.slice(), k: Math.max(.62, Math.min(cur.k, 3)), y: .46 }, 700); }
+    else { mode = 'home'; go(screen === 'home' ? HOME() : (before || HOME()), 700); }
+    kick();
+  }
+  btn.addEventListener('click', function () { toggleFull(!full); });
+
+  initGL();
+  size();
   addEventListener('resize', function () { size(); kick(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) kick(); });
   window.NPGlobe = {
     setPins: function (list) { pins = (list || []).filter(function (p) { return p.lat != null; }); kick(); },
     onPin: function (fn) { onPin = fn; },
-    focus: function (z) { if (!z || z.lat == null) { focusP = null; return; } focusP = [z.lon, z.lat]; mode = 'focus'; document.body.classList.add('globe-front'); go(at(z.lon, z.lat, z.exact ? 70 : 45, .12), 1300); },
-    home: function () { focusP = null; document.body.classList.remove('globe-front'); mode = 'home'; go(HOME(), 1100); },
+    /* écran courant : home = veille qui tourne ; today/list/who = atténué ; stats/data = figé */
+    screen: function (tab) {
+      if (full) toggleFull(false);
+      screen = tab === 'home' ? 'home' : (tab === 'stats' || tab === 'data') ? 'still' : 'list';
+      document.body.classList.toggle('globe-dim', screen !== 'home'); kick();
+    },
+    setStart: function (p, label) { start = p ? { p: p, label: label || 'Ma position' } : { p: HUB, label: 'Centre de Cotonou' }; kick(); },
+    tapAt: function (x, y) { return hitBeacon(x, y); },
+    focus: function (z) {
+      if (!z || z.lat == null) { focusP = null; focusRoute = ''; return; }
+      if (full) toggleFull(false);
+      focusP = [z.lon, z.lat]; focusRoute = z.route || ''; mode = 'focus'; glowT = performance.now();
+      document.body.classList.add('globe-front');
+      var k = z.exact ? 70 : 45;
+      if (cur.k < 4 && !reduce) go(at(z.lon, z.lat, 1.5, .3), 650, function () { go(at(z.lon, z.lat, k, .12), 1050); });
+      else go(at(z.lon, z.lat, k, .12), 1200);
+    },
+    home: function () { focusP = null; focusRoute = ''; document.body.classList.remove('globe-front'); if (full) return; mode = 'home'; go(HOME(), 1100); },
     intro: function () { cur = { r: [-60, -5], k: .3, y: .42 }; dirty = true; mode = 'intro'; go(at(15, 5, .45, .42), 1400, function () { go(HOME(), 1500, function () { mode = 'home'; }); }); }
   };
-  size(); NPGlobe.intro();
+  kick();
 })();

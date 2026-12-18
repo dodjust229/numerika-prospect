@@ -1,0 +1,2 @@
+earth-color.jpg et earth-relief.jpg : images NASA (Blue Marble, topographie), domaine public,
+réduites en 2048x1024 à partir des exemples du paquet npm three-globe 2.45.7 (licence MIT, Vasco Asturiano).

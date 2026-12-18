@@ -198,6 +198,7 @@ function render() {
   else if (S.tab === 'stats') v.innerHTML = viewStats();
   else v.innerHTML = viewData();
   bindView();
+  if (window.NPGlobe) NPGlobe.screen(S.tab);
   globePins();
   navSync();
   v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter');
@@ -242,7 +243,7 @@ function viewHome() {
   const next = h.rdvs[0];
   const tile = (k, n, label, sub, tone = '') => `<button class="h-tile ${tone}" data-hw="${k}"><b>${n}</b><span>${label}</span><small>${sub}</small></button>`;
   return `<section class="home">
-    <div class="globe-stage" role="img" aria-label="Globe interactif"><span>Glissez pour tourner le globe · touchez un repère</span></div>
+    <div class="globe-stage" role="img" aria-label="Globe interactif"><span>Glissez pour tourner · touchez un repère · bouton globe pour explorer</span></div>
     <div class="h-intro">
       <div class="h-date">${now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <h1 class="h-hello">${hello}</h1>
@@ -610,7 +611,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('[data-hw],[data-open],[data-log],[data-tdom],[data-dom],[data-st],[data-act],[data-goto],[data-close],[data-stat],[data-sp],[data-oc],[data-ch],[data-quick],[data-when],[data-delcall]');
   if (!t) return;
   const d = t.dataset;
-  if (d.close !== undefined) return closeSheet();
+  if (d.close !== undefined) { if (t.classList.contains('sheet-backdrop') && window.NPGlobe && NPGlobe.tapAt(e.clientX, e.clientY)) return; return closeSheet(); }
   if (d.hw) return homeOpen(d.hw);
   if (d.open) return openProspect(d.open);
   if (d.log) return openLog(d.log, d.channel);
@@ -628,6 +629,7 @@ document.querySelectorAll('.bottom button').forEach(b => b.onclick = () => { S.t
 $('#btnAdd').onclick = () => openEdit(null);
 
 const actions = {
+  geo: () => useGeo(true),
   import: () => { const fi = $('#fileInput'); fi.value = ''; fi.click(); },
   template: () => download('modele-import-prospects.csv', TEMPLATE_CSV, 'text/csv;charset=utf-8'),
   async paste() { try { const t = await navigator.clipboard.readText(); S.whoQuery = t.trim(); render(); } catch (e) { toast('Appuie longuement dans la case et choisis « Coller ».'); } },
@@ -673,6 +675,16 @@ function globePins() {
   S.prospects.forEach(p => { const z = zoneOf(p); if (z.lat == null) return; (m[z.label] = m[z.label] || { label: z.label, lat: z.lat, lon: z.lon, n: 0 }).n++; });
   NPGlobe.setPins(Object.values(m));
 }
+/* Point de départ de l'arc : la position du téléphone seulement après l'accord de l'utilisateur, sinon le centre de Cotonou. Jamais enregistrée. */
+function geoOn() { try { return localStorage.getItem('np-geo') === '1'; } catch (e) { return false; } }
+function useGeo(ask) {
+  if (!navigator.geolocation) { if (ask) toast('Position indisponible sur cet appareil'); return; }
+  navigator.geolocation.getCurrentPosition(pos => {
+    try { localStorage.setItem('np-geo', '1'); } catch (e) {}
+    if (window.NPGlobe) NPGlobe.setStart([pos.coords.longitude, pos.coords.latitude], 'Ma position');
+    const b = document.querySelector('.geo-btn'); if (b) b.remove();
+  }, () => { if (ask) toast('Position refusée : départ depuis le centre de Cotonou'); }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 });
+}
 function openZone(label) {
   const ps = S.prospects.filter(p => zoneOf(p).label === label).sort((a, b) => a.name.localeCompare(b.name));
   const z = ps.length ? zoneOf(ps[0]) : null;
@@ -707,7 +719,7 @@ window.addEventListener('pagehide', saveView);
 let pendingCall = null;
 function openProspect(id) {
   const p = byId(id); if (!p) return;
-  setTimeout(() => { S.openId = id; saveView(); if (window.NPGlobe) NPGlobe.focus(zoneOf(p)); }, 0);
+  setTimeout(() => { S.openId = id; saveView(); if (window.NPGlobe) NPGlobe.focus(Object.assign(zoneOf(p), { route: routeUrl(p.maps, p) || mapsUrl(p.maps, p) })); }, 0);
   const calls = callsOf(id);
   const info = [['Site web', p.website], ['Priorité', p.priority], ['Problème', p.problem], ['Service', p.service], ['Objectif', p.goal], ['E-mail', p.email]].filter(x => x[1]);
   openSheet(`
@@ -724,7 +736,7 @@ function openProspect(id) {
     ${p.notes ? `<div class="card" style="margin-top:12px;padding:12px"><div class="note" style="font-weight:700;margin-bottom:4px">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(p.notes)}</div></div>` : ''}
     ${info.length ? `<dl class="kv">${info.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${p.intro ? `<details class="more"><summary>Message d'introduction prévu</summary><div style="margin-top:8px;font-size:14px;white-space:pre-wrap">${esc(p.intro)}</div></details>` : ''}
-    ${(() => { const z = zoneOf(p); return z.label ? `<div class="zone-line"><i></i>Zone : ${esc(z.label)}${z.lat == null ? ' (non placée sur le globe)' : z.exact ? '' : ' (centre de la commune)'}</div>` : ''; })()}
+    ${(() => { const z = zoneOf(p); return z.label ? `<div class="zone-line"><i></i><span>Zone : ${esc(z.label)}${z.lat == null ? ' (non placée sur le globe)' : z.exact ? '' : ' (centre de la commune)'}</span>${z.lat != null && !geoOn() ? '<button class="geo-btn" type="button" data-act="geo">Partir de ma position</button>' : ''}</div>` : ''; })()}
     ${mapsUrl(p.maps, p) ? `<div class="row2" style="margin-top:10px"><a class="btn ghost" href="${esc(mapsUrl(p.maps, p))}" target="_blank" rel="noopener">Voir sur Google Maps</a>${routeUrl(p.maps, p) ? `<a class="btn ghost" href="${esc(routeUrl(p.maps, p))}" target="_blank" rel="noopener">Itinéraire</a>` : ''}</div>` : ''}
     <div class="field"><label for="manSt">Changer le statut à la main</label><div class="row">
       <select id="manSt">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
@@ -1070,7 +1082,7 @@ async function wipeAll() {
 function netLabel() { $('#netState').textContent = navigator.onLine ? 'Données sur ce téléphone · marche sans internet' : 'Hors connexion · tout fonctionne'; }
 window.addEventListener('online', netLabel); window.addEventListener('offline', netLabel);
 (async function init() {
-  if (window.NPGlobe) NPGlobe.onPin(openZone);
+  if (window.NPGlobe) { NPGlobe.onPin(openZone); if (geoOn()) useGeo(false); }
   db = await openDB();
   await loadAll();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
