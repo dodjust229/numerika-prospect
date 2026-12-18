@@ -60,7 +60,7 @@
 - Globe 3D (globe.js, d3-geo + contours embarqués, hors ligne) : fond animé centré Afrique/Bénin, repères dorés par zone, arcs lumineux, rotation au doigt, pincer pour zoomer, toucher un repère = liste de la zone (un groupe zoome), ouvrir une fiche = le globe tourne vers sa zone. Repli statique si le globe ne charge pas.
 - Testé en ligne (500×900, données de test) : filtre BTP, Retour, réouverture avec fiche restaurée, zoom sur la zone de la fiche, textes des liens Maps.
 - Non testé : rotation et toucher du globe (l'outil navigateur ne touche pas le canvas), mode hors ligne, appli installée, boutons WhatsApp.
-- Pas commencé : Lot 2 (synchronisation, espace admin).
+- Lot 2 : voir plus bas (v11).
 
 ## v10 / v10b (18/12/2026) : globe holographique
 - Terre 3D en WebGL : texture et relief NASA (domaine public, dossier tex/, ~345 Ko, mis en cache hors ligne), atmosphère, grille cyan, bande de balayage, anneaux. Grille fine au zoom profond (v10b).
@@ -69,3 +69,13 @@
 - Glisser sur les zones vides pour tourner ; bouton globe = plein écran, second appui = retour.
 - Sans WebGL ou si les textures échouent : globe 2D de secours.
 - Testé (navigateur cloud sans WebGL, donc version de secours) : accueil, plongée sur une fiche, plein écran. Rendu WebGL vérifié seulement par simulation du shader hors navigateur et analyse syntaxique GLSL. À vérifier sur le téléphone.
+
+## v11 (18/12/2026) : Lot 2, synchronisation entre appareils
+- Serveur : Cloudflare Worker `numerika-prospect-api` (https://numerika-prospect-api.justicedodji.workers.dev) + base D1 `numerika-prospect` (a8bef71f-0a0a-44fd-816d-225612762346). Code dans worker/ (schema.sql, src/index.js, wrangler.toml). Aucun secret dans le dépôt.
+- Comptes : e-mail + mot de passe (PBKDF2-SHA256, 100 000 tours), jetons de session stockés hachés, 90 jours glissants, blocage 15 min après 10 échecs. Le premier compte créé est l'admin ; ensuite les inscriptions sont fermées (comptes commerciaux = Lot 3). Pas encore de récupération du mot de passe par e-mail.
+- Données isolées par compte : chaque requête ne lit et n'écrit que les lignes du compte du jeton. CORS limité au site Render.
+- Synchro hors ligne d'abord : l'appareil garde tout dans IndexedDB (v2, nouvelle table outbox) ; chaque modification part dans une file, envoyée 2,5 s après, au retour du réseau, au retour sur l'app et toutes les 60 s. La modification la plus récente gagne, les suppressions laissent une trace pour se propager, les journaux d'appels des appareils se cumulent, les statuts sont recalculés après réception, les numéros de fiche en double sont renumérotés.
+- Première connexion d'un appareil qui a déjà des fiches : choix « Sauvegarder puis envoyer sur mon compte » ou « Garder seulement les données du compte » (sauvegarde .json téléchargée d'abord dans les deux cas). Rien n'est effacé sans ce choix. Déconnexion = données gardées sur l'appareil.
+- Écran : bouton d'état sur l'accueil (vert synchronisé / orange en attente / rouge erreur), carte « Compte et synchronisation » en tête de Données.
+- Testé (local : wrangler dev + 3 appareils simulés jsdom/fake-indexeddb, données de test seulement) : 28 contrôles OK (inscription, 2e inscription refusée, sauvegarde avant envoi, données locales intactes, réception sur B, appel B→A, renommage, conflit, journaux cumulés, suppression, numéros uniques, domaines, déconnexion, choix « garder seulement le compte », Tout effacer propagé). En ligne : Worker répond (/api/open → inscriptions ouvertes).
+- Non testé : de bout en bout sur le serveur en ligne avec un compte (le premier compte doit être celui de Kevin, créé par lui), vrai téléphone, appli installée.

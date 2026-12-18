@@ -44,13 +44,17 @@ const DEFAULT_DOMAINS = ['Immobilier', "Salles d'événements", 'Restauration', 
 let db;
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('numerika-prospect', 1);
-    r.onupgradeneeded = () => {
+    const r = indexedDB.open('numerika-prospect', 2);
+    r.onupgradeneeded = e => {
       const d = r.result;
-      d.createObjectStore('prospects', { keyPath: 'id' });
-      const c = d.createObjectStore('calls', { keyPath: 'id' });
-      c.createIndex('prospectId', 'prospectId');
-      d.createObjectStore('meta', { keyPath: 'key' });
+      if (e.oldVersion < 1) {
+        d.createObjectStore('prospects', { keyPath: 'id' });
+        const c = d.createObjectStore('calls', { keyPath: 'id' });
+        c.createIndex('prospectId', 'prospectId');
+        d.createObjectStore('meta', { keyPath: 'key' });
+      }
+      // v2 (lot 2) : file des modifications à envoyer au compte. Les données existantes ne sont pas touchées.
+      if (!d.objectStoreNames.contains('outbox')) d.createObjectStore('outbox', { keyPath: 'k' });
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -65,9 +69,24 @@ function tx(store, mode, fn) {
   });
 }
 const getAll = s => tx(s, 'readonly', st => st.getAll());
-const put = (s, v) => tx(s, 'readwrite', st => st.put(v));
-const del = (s, k) => tx(s, 'readwrite', st => st.delete(k));
-function putMany(s, arr) { return tx(s, 'readwrite', st => { arr.forEach(v => st.put(v)); }); }
+// Toute écriture laisse aussi une trace dans « outbox » (même transaction) pour la synchronisation.
+function write(s, ops) {
+  const track = !!window.NPSync && db.objectStoreNames.contains('outbox');
+  return new Promise((res, rej) => {
+    const t = db.transaction(track ? [s, 'outbox'] : [s], 'readwrite');
+    const st = t.objectStore(s), ob = track ? t.objectStore('outbox') : null; let n = 0;
+    ops.forEach(o => {
+      const key = o.del ? o.k : (s === 'meta' ? o.v.key : o.v.id);
+      if (o.del) st.delete(o.k); else st.put(o.v);
+      if (ob && NPSync.tracked(s, key)) { ob.put(NPSync.entry(s, key, o.del)); n++; }
+    });
+    t.oncomplete = () => { res(); if (n) NPSync.schedule(); };
+    t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+}
+const put = (s, v) => write(s, [{ v }]);
+const del = (s, k) => write(s, [{ k, del: true }]);
+function putMany(s, arr) { return write(s, arr.map(v => ({ v }))); }
 
 /* ---------- État ---------- */
 const S = { userName: '', bossPhone: '', prospects: [], calls: [], domains: [...DEFAULT_DOMAINS], seq: 0, lastBackup: null,
@@ -249,7 +268,7 @@ function viewHome() {
       <h1 class="h-hello">${hello}</h1>
       <p class="h-pitch"><b>Numérika Prospect</b> garde chaque appel, chaque rappel et chaque rendez-vous au même endroit, pour que vous sachiez toujours qui appeler ensuite.</p>
       <button class="btn primary h-cta" data-goto="today">Accéder à mon espace <span aria-hidden="true">→</span></button>
-      <div class="h-sync"><i></i>Données sur cet appareil · pas encore synchronisées</div>
+      ${window.NPSync ? NPSync.homeLine() : '<div class="h-sync"><i></i>Données sur cet appareil · pas encore synchronisées</div>'}
     </div>
     <div class="h-grid">
       ${tile('calls', h.callsToday, "Appels aujourd'hui", `objectif ${S.dailyGoal || 20}`)}
@@ -558,7 +577,7 @@ function openStatList(k) {
 
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
-  return `<h2>Mon profil</h2>
+  return `${window.NPSync ? NPSync.card() : ''}<h2>Mon profil</h2>
     <div class="card sec-actions">
       <div class="field" style="margin:0"><label for="profName">Mon prénom</label><input id="profName" value="${esc(S.userName)}" placeholder="Ex. Jean"></div>
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
@@ -582,7 +601,7 @@ function viewData() {
     </div>
     <h2>Sauvegarde</h2>
     <div class="card sec-actions">
-      <div class="note">Tes données restent sur ce téléphone, rien n'est envoyé en ligne. Si tu vides les données de Chrome ou changes de téléphone, elles disparaissent : fais une sauvegarde de temps en temps. Dernière sauvegarde : <b>${lb}</b>.</div>
+      <div class="note">${window.NPSync && NPSync.signedIn ? 'Tes données sont sur ce téléphone et copiées sur ton compte. Une sauvegarde de temps en temps reste une bonne précaution.' : "Tes données restent sur ce téléphone, rien n'est envoyé en ligne. Si tu vides les données de Chrome ou changes de téléphone, elles disparaissent : fais une sauvegarde de temps en temps."} Dernière sauvegarde : <b>${lb}</b>.</div>
       <button class="btn primary block" data-act="backup">Sauvegarde complète (.json)</button>
       <div class="grid2"><button class="btn" data-act="csvp">Prospects (.csv)</button><button class="btn" data-act="csvc">Journal d'appels (.csv)</button></div>
       <div class="note">Pour restaurer une sauvegarde : « Importer un fichier » et choisis le .json.</div>
@@ -592,7 +611,7 @@ function viewData() {
       <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Numérika Prospect · v8 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Numérika Prospect · v11 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -629,6 +648,7 @@ document.querySelectorAll('.bottom button').forEach(b => b.onclick = () => { S.t
 $('#btnAdd').onclick = () => openEdit(null);
 
 const actions = {
+  ...(window.NPSync ? NPSync.actions : {}),
   geo: () => useGeo(true),
   import: () => { const fi = $('#fileInput'); fi.value = ''; fi.click(); },
   template: () => download('modele-import-prospects.csv', TEMPLATE_CSV, 'text/csv;charset=utf-8'),
@@ -845,6 +865,10 @@ function quickWhen(k) {
 }
 // Le statut et le prochain rappel sont recalculés depuis le journal : supprimer un appel remet la fiche d'aplomb.
 async function recompute(p) {
+  Object.assign(p, derive(p), { updatedAt: localISO(new Date()) });
+  await put('prospects', p);
+}
+function derive(p) {
   const calls = callsOf(p.id);
   let status = 'nouveau', nextAt = null, nextType = null, place = '';
   for (const c of [...calls].reverse()) {
@@ -857,9 +881,8 @@ async function recompute(p) {
   }
   if (CLOSED.includes(status) && nextType !== 'rdv') { nextAt = null; nextType = null; }
   const last = calls[0];
-  Object.assign(p, { status, nextAt, nextType, rdvPlace: place, lastCallAt: last ? last.at : null,
-    lastSummary: last ? (OUT[last.outcome]?.label || '') + (last.summary ? ' · ' + last.summary : '') : '', updatedAt: localISO(new Date()) });
-  await put('prospects', p);
+  return { status, nextAt, nextType, rdvPlace: place, lastCallAt: last ? last.at : null,
+    lastSummary: last ? (OUT[last.outcome]?.label || '') + (last.summary ? ' · ' + last.summary : '') : '' };
 }
 
 function openEdit(id, preset = {}) {
@@ -1072,9 +1095,11 @@ function exportCallsCsv() {
   download(`journal-appels-${stamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
 }
 async function wipeAll() {
-  if (!confirm('Effacer TOUS les prospects et tous les appels de ce téléphone ?')) return;
+  const all = window.NPSync && NPSync.signedIn;
+  if (!confirm(all ? 'Effacer TOUS les prospects et tous les appels, sur ce téléphone ET sur ton compte (donc sur tous tes appareils) ?' : 'Effacer TOUS les prospects et tous les appels de ce téléphone ?')) return;
   if (!confirm('Dernière confirmation : as-tu fait une sauvegarde ? Cette action est définitive.')) return;
-  await tx('prospects', 'readwrite', s => s.clear()); await tx('calls', 'readwrite', s => s.clear()); await saveMeta('seq', 0);
+  // Suppression fiche par fiche : les autres appareils reçoivent aussi l'effacement.
+  await write('calls', S.calls.map(c => ({ k: c.id, del: true }))); await write('prospects', S.prospects.map(p => ({ k: p.id, del: true }))); await saveMeta('seq', 0);
   S.prospects = []; S.calls = []; S.seq = 0; render(); toast('Tout est effacé');
 }
 
@@ -1104,4 +1129,5 @@ window.addEventListener('online', netLabel); window.addEventListener('offline', 
     else if (last.open && byId(last.open)) openProspect(last.open);
   }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (window.NPSync) NPSync.start();
 })();

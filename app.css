@@ -172,6 +172,10 @@ body.is-home #app{padding-bottom:28px}
 .h-cta{width:100%;padding:16px 18px;font-size:16px}
 .h-sync{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin-top:12px;justify-content:center}
 .h-sync i{width:8px;height:8px;border-radius:50%;background:var(--s-gray);box-shadow:0 0 0 3px rgba(127,131,141,.18)}
+button.h-sync{background:none;border:0;font:inherit;font-size:12.5px;width:100%;cursor:pointer;padding:4px 0}
+.h-sync.ok i{background:var(--green);box-shadow:0 0 0 3px rgba(98,199,146,.2)}
+.h-sync.wait i{background:var(--gold);box-shadow:0 0 0 3px rgba(214,178,110,.2)}
+.h-sync.warn i{background:var(--red);box-shadow:0 0 0 3px rgba(229,116,126,.2)}
 .h-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .h-tile{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:15px 14px;border-radius:var(--r);border:1px solid var(--line);background:var(--glass),var(--card);box-shadow:var(--shadow);color:var(--text);cursor:pointer;transition:transform .22s var(--ease),border-color .2s,box-shadow .22s}
 .h-tile b{font-size:30px;font-weight:650;line-height:1.05;letter-spacing:-.5px}

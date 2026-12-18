@@ -1,0 +1,15 @@
+# Numérika Prospect · API de synchronisation (Cloudflare Workers + D1)
+name = "numerika-prospect-api"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[vars]
+# Adresses autorisées à appeler l'API (l'app en ligne ; localhost pour les tests).
+ALLOWED_ORIGINS = "https://numerika-prospect.onrender.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "numerika-prospect"
+# Rempli au déploiement (identifiant de la base, ce n'est pas un secret).
+database_id = "a8bef71f-0a0a-44fd-816d-225612762346"
