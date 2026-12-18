@@ -52,3 +52,12 @@
 - OK ordinateur 1280×860 : accueil 2 colonnes, Aujourd'hui.
 - Testé ensuite en v8 (téléphone) : Données (sauvegarde .json téléchargée, import CSV 1 ligne + suppression, profil enregistré), accueil sans prénom, « Qui appelle ? » (01 97 01 63 51 → HOPE BTP).
 - Non testé : hors ligne, vrai téléphone installé, boutons de rapport WhatsApp (non cliqués).
+
+## v9 → v9c (18/12/2026) — navigation, domaines, globe 3D
+- Navigation : l'écran en cours (onglet, filtre, fiche ouverte, position) est gardé 6 h et rouvert au retour ; le bouton Retour d'Android ferme la fiche puis revient à l'onglet précédent.
+- Domaines : chaque filtre (BTP, Immobilier, Architecture) n'affiche que son domaine, « Tout » affiche tout. La fusion ne rapproche plus deux numéros que dans le même domaine ; l'import signale les numéros présents dans un autre domaine et les garde en fiches séparées.
+- Cartes : liens Google Maps et Itinéraire refaits au format officiel (api=1 + place_id). Quartiers vérifiés sur GeoNames ; ceux introuvables (Ménontin, Sikècodji, Cocotiers, Houéyiho, Missèkplé, Jéricho, Agla, Zongo, Agori, Tokan) se placent au centre de leur commune, et la fiche le dit.
+- Globe 3D (globe.js, d3-geo + contours embarqués, hors ligne) : fond animé centré Afrique/Bénin, repères dorés par zone, arcs lumineux, rotation au doigt, pincer pour zoomer, toucher un repère = liste de la zone (un groupe zoome), ouvrir une fiche = le globe tourne vers sa zone. Repli statique si le globe ne charge pas.
+- Testé en ligne (500×900, données de test) : filtre BTP, Retour, réouverture avec fiche restaurée, zoom sur la zone de la fiche, textes des liens Maps.
+- Non testé : rotation et toucher du globe (l'outil navigateur ne touche pas le canvas), mode hors ligne, appli installée, boutons WhatsApp.
+- Pas commencé : Lot 2 (synchronisation, espace admin).
