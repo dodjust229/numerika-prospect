@@ -286,10 +286,19 @@
   async function forgot() {
     const o = await openInfo();
     if (!o || !o.mail) {
+      // Sans envoi d'e-mails : code de déblocage remis par l'administrateur, saisi ici avec l'e-mail.
       openSheet(`<div class="sh-title">Mot de passe oublié</div>
-        <div class="note" style="margin-top:10px">La récupération par e-mail n'est pas encore activée sur ton compte.</div>
-        <div class="note" style="margin-top:8px">Sur un appareil où tu es déjà connecté (ton téléphone par exemple), ouvre <b>Réglages</b> puis <b>Changer le mot de passe</b> : tu choisis un nouveau mot de passe sans avoir besoin de l'ancien, et tu l'utilises ici.</div>
-        <button class="btn primary block" style="margin-top:14px" data-act="authlogin">Revenir à la connexion</button>`);
+        <div class="sh-sub">Entre ton e-mail, ton code de déblocage et ton nouveau mot de passe.</div>
+        <form id="authForm" autocomplete="on">
+        <div class="field"><label for="aEmail">E-mail</label><input id="aEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" required></div>
+        ${codeField()}${passField('aPass', 'Nouveau mot de passe (8 caractères minimum)', 'new-password', 'minlength="8"')}${passField('aPass2', 'Confirme le nouveau mot de passe', 'new-password')}
+        ${errLine()}<button class="btn primary block" type="submit" id="aGo">Changer et me connecter</button></form>
+        <button class="btn ghost block" data-act="authlogin">Revenir</button>`);
+      onSubmit(async () => {
+        if ($('#aPass').value !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
+        const x = await call('/api/password/reset', { email: $('#aEmail').value.trim(), code: $('#aCode').value, password: $('#aPass').value, device: device() });
+        await signedIn(x, 'Mot de passe changé ✓');
+      });
       return;
     }
     openSheet(`<div class="sh-title">Mot de passe oublié</div>

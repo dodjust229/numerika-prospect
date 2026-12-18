@@ -211,7 +211,13 @@ async function forgot(req, env) {
 async function resetPassword(req, env) {
   const b = await readBody(req);
   if (!checkPasswordRules(String(b.password || ''))) return err(req, env, 400, 'password', 'Le mot de passe doit faire au moins 8 caractères.');
-  const row = await useCode(env, b.ticket, b.code, 'reset');
+  let ticket = b.ticket;
+  if (!ticket && b.email) { // code saisi avec l'e-mail (code de déblocage remis à la main)
+    const u0 = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(normEmail(b.email)).first();
+    const c0 = u0 && await env.DB.prepare("SELECT id FROM codes WHERE user_id = ? AND purpose = 'reset' AND expires_at > ? ORDER BY created_at DESC LIMIT 1").bind(u0.id, Date.now()).first();
+    ticket = c0 ? c0.id : randB64u(16);
+  }
+  const row = await useCode(env, ticket, b.code, 'reset');
   const { salt, hash } = await hashPassword(String(b.password));
   const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(row.user_id).first();
   await env.DB.batch([
