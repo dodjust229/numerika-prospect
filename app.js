@@ -1094,8 +1094,8 @@ async function exportBackup() {
 const csvCell = v => { const s = String(v ?? ''); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 const toCSV = rows => '\uFEFF' + rows.map(r => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
 function exportProspectsCsv() {
-  const rows = [['numero', 'nom', 'domaine', 'telephone', 'ville', 'site_web', 'priorite', 'statut', 'prochaine_action', 'date_prochaine_action', 'dernier_appel', 'resume_dernier_appel', 'nb_appels', 'probleme', 'service', 'notes', 'email', 'lien_maps']];
-  for (const p of [...S.prospects].sort((a, b) => a.num - b.num)) rows.push([p.num, p.name, p.domain, (p.phones || []).map(fmtPhone).join(' / '), p.city, p.website, p.priority,
+  const rows = [['numero', 'nom', 'domaine', 'sous_categorie', 'telephone', 'whatsapp_confirme', 'ville', 'site_web', 'priorite', 'statut', 'prochaine_action', 'date_prochaine_action', 'dernier_appel', 'resume_dernier_appel', 'nb_appels', 'probleme', 'service', 'notes', 'email', 'lien_maps']];
+  for (const p of [...S.prospects].sort((a, b) => a.num - b.num)) rows.push([p.num, p.name, p.domain, p.category, (p.phones || []).map(fmtPhone).join(' / '), p.whatsapp ? fmtPhone(p.whatsapp) : '', p.city, p.website, p.priority,
     STATUS[p.status]?.label, p.nextType === 'rdv' ? 'Rendez-vous' : p.nextAt ? 'Rappel' : '', (p.nextAt || '').replace('T', ' '), (p.lastCallAt || '').replace('T', ' '), p.lastSummary, callsOf(p.id).length, p.problem, p.service, p.notes, p.email, p.maps]);
   download(`prospects-${stamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
 }
