@@ -183,7 +183,7 @@ function fmtWhen(iso, withDay = true) {
   if (diff === -1) return 'Hier ' + t;
   if (diff === 1) return 'Demain ' + t;
   if (!withDay) return t;
-  return d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + t;
+  return d.toLocaleDateString(NPPrefs.loc(), { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + t;
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
 function badge(st) { const s = STATUS[st] || STATUS.nouveau; return `<span class="badge ${s.cls}">${s.label}</span>`; }
@@ -208,6 +208,7 @@ const stamp = () => localISO(new Date()).replace('T', '_').replace(':', 'h');
 /* ---------- Rendu principal ---------- */
 function render() {
   document.querySelectorAll('.bottom button').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
+  const gb = $('#btnSet'); if (gb) gb.classList.toggle('on', S.tab === 'settings');
   const v = $('#view');
   document.body.classList.toggle('is-home', S.tab === 'home');
   if (S.tab === 'home') v.innerHTML = viewHome();
@@ -215,6 +216,7 @@ function render() {
   else if (S.tab === 'list') v.innerHTML = viewList();
   else if (S.tab === 'who') v.innerHTML = viewWho();
   else if (S.tab === 'stats') v.innerHTML = viewStats();
+  else if (S.tab === 'settings') v.innerHTML = viewSettings();
   else v.innerHTML = viewData();
   bindView();
   if (window.NPGlobe) NPGlobe.screen(S.tab);
@@ -255,38 +257,47 @@ function homeData() {
   const perDay = days.map(d => S.calls.filter(c => isCall(c) && c.at.slice(0, 10) === d).length);
   return { callbacks, rdvs, todo, callsToday, late, week, days, perDay };
 }
+function homeGreeting(h) {
+  const n = S.userName ? `, ${esc(S.userName)}` : '', goal = S.dailyGoal || 20, c = h.callsToday, hr = new Date().getHours();
+  if (h.late) return h.late > 1 ? `${h.late} rappels vous attendent${n}. On s'y met ?` : `Un rappel vous attend${n}. On s'y met ?`;
+  if (c >= goal) return `Objectif atteint${n} ! Chaque appel en plus est un bonus.`;
+  if (c > 0) return `Déjà ${c} appel${c > 1 ? 's' : ''}${n}. Plus que ${goal - c} pour l'objectif.`;
+  if (hr < 12) return `Belle journée qui commence${n}. Votre prochain client est peut-être au premier appel.`;
+  if (hr < 18) return `Prêt à décrocher votre prochain client${n} ?`;
+  return `Bonsoir${n}. On prépare les appels de demain ?`;
+}
 function viewHome() {
-  const h = homeData(), now = new Date();
-  const hello = S.userName ? `Bonjour ${esc(S.userName)}, heureux de vous revoir en ligne.` : 'Bonjour, heureux de vous revoir en ligne.';
-  const max = Math.max(1, ...h.perDay);
+  const h = homeData(), now = new Date(), I = NPPrefs.icon, goal = S.dailyGoal || 20;
+  const max = Math.max(1, ...h.perDay), pct = Math.min(100, Math.round(h.callsToday / goal * 100));
   const next = h.rdvs[0];
-  const tile = (k, n, label, sub, tone = '') => `<button class="h-tile ${tone}" data-hw="${k}"><b>${n}</b><span>${label}</span><small>${sub}</small></button>`;
+  const tile = (k, ic, n, label, sub, tone = '') => `<button class="h-tile ${tone}" data-hw="${k}"><span class="h-ic">${I(ic)}</span><b>${n}</b><span>${label}</span><small>${sub}</small></button>`;
   return `<section class="home">
     <div class="globe-stage" role="img" aria-label="Globe interactif"><span>Glissez pour tourner · touchez un repère · bouton globe pour explorer</span></div>
     <div class="h-intro">
-      <div class="h-date">${now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-      <h1 class="h-hello">${hello}</h1>
-      <p class="h-pitch"><b>Numérika Prospect</b> garde chaque appel, chaque rappel et chaque rendez-vous au même endroit, pour que vous sachiez toujours qui appeler ensuite.</p>
-      <button class="btn primary h-cta" data-goto="today">Accéder à mon espace <span aria-hidden="true">→</span></button>
-      ${window.NPSync ? NPSync.homeLine() : '<div class="h-sync"><i></i>Données sur cet appareil · pas encore synchronisées</div>'}
+      <div class="h-date">${now.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+      <h1 class="h-hello">${homeGreeting(h)}</h1>
+      <div class="h-goal" aria-label="Objectif du jour"><div class="h-goal-top"><span>${I('flame')}Objectif du jour</span><b>${h.callsToday} / ${goal}</b></div><div class="h-goal-bar"><i style="width:${pct}%"></i></div></div>
     </div>
-    <div class="h-grid">
-      ${tile('calls', h.callsToday, "Appels aujourd'hui", `objectif ${S.dailyGoal || 20}`)}
-      ${tile('todo', h.todo.length, 'Prospects à contacter', 'jamais appelés')}
-      ${tile('rdv', h.rdvs.length, 'Prochains rendez-vous', next ? fmtWhen(next.nextAt) : 'aucun prévu', 'blue')}
-      ${tile('cb', h.callbacks.length, 'Rappels en attente', h.late ? `${h.late} en retard` : 'aucun en retard', h.late ? 'late' : '')}
-    </div>
-    <button class="card h-perf" data-hw="perf">
-      <div class="h-perf-head"><span>Vos 7 derniers jours</span><small>Voir les stats →</small></div>
-      <div class="h-perf-body">
-        <div class="h-perf-kpis">
-          <div><b>${h.week.calls}</b><small>appels</small></div>
-          <div><b class="c-yellow">${h.week.lists.hot.length}</b><small>intéressés</small></div>
-          <div><b class="c-green">${h.week.lists.client.length + h.week.lists.paid.length}</b><small>clients</small></div>
-        </div>
-        <div class="spark" aria-hidden="true">${h.perDay.map((n, i) => `<i class="${i === 6 ? 'now' : ''}" style="height:${Math.round(n / max * 100)}%"></i>`).join('')}</div>
+    <aside class="h-side">
+      <div class="h-grid">
+        ${tile('calls', 'phone', h.callsToday, "Appels aujourd'hui", `objectif ${goal}`)}
+        ${tile('todo', 'users', h.todo.length, 'Prospects à contacter', 'jamais appelés')}
+        ${tile('rdv', 'calendar', h.rdvs.length, 'Prochains rendez-vous', next ? fmtWhen(next.nextAt) : 'aucun prévu', 'blue')}
+        ${tile('cb', 'bell', h.callbacks.length, 'Rappels en attente', h.late ? `${h.late} en retard` : 'aucun en retard', h.late ? 'late' : '')}
       </div>
-    </button>
+      <button class="card h-perf" data-hw="perf">
+        <div class="h-perf-head"><span>Vos 7 derniers jours</span><small>Voir les stats ${I('arrow')}</small></div>
+        <div class="h-perf-body">
+          <div class="h-perf-kpis">
+            <div><b>${h.week.calls}</b><small>appels</small></div>
+            <div><b class="c-yellow">${h.week.lists.hot.length}</b><small>intéressés</small></div>
+            <div><b class="c-green">${h.week.lists.client.length + h.week.lists.paid.length}</b><small>clients</small></div>
+          </div>
+          <div class="spark" aria-hidden="true">${h.perDay.map((n, i) => `<i class="${i === 6 ? 'now' : ''}" style="height:${Math.round(n / max * 100)}%"></i>`).join('')}</div>
+        </div>
+      </button>
+    </aside>
+    <div class="h-bar"><button class="h-cta" data-goto="today"><span>Accéder à mon espace</span>${I('arrow')}</button></div>
   </section>`;
 }
 function openPeople(title, sub, arr, empty) {
@@ -368,7 +379,7 @@ function viewToday() {
   const sec = (title, arr, empty) => `<h2>${title}<span class="count">${arr.length}</span></h2>` +
     (arr.length ? `<div class="list">${arr.map(p => prospectCard(p)).join('')}</div>` : `<div class="empty">${empty}</div>`);
   return `<div class="card hero">
-      <div class="sub">${hello} · ${now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+      <div class="sub">${hello} · ${now.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <div class="big">${callsToday} / ${goal} appels aujourd'hui</div>
       <div class="goalbar"><i style="width:${pct}%"></i></div>
       <div class="sub">${due.length ? due.length + ' rappel' + (due.length > 1 ? 's' : '') + ' à faire · ' : ''}${rdvs.length ? rdvs.length + ' rendez-vous à venir · ' : ''}${fresh.length} prospect${fresh.length > 1 ? 's' : ''} pas encore appelé${fresh.length > 1 ? 's' : ''}</div>
@@ -519,7 +530,7 @@ function periodStats(r) {
   return out;
 }
 function rangeLabel(r) {
-  const d = x => new Date(x + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+  const d = x => new Date(x + 'T12:00').toLocaleDateString(NPPrefs.loc(), { day: 'numeric', month: 'long' });
   return r.from === r.to ? d(r.from) : `du ${d(r.from)} au ${d(r.to)}`;
 }
 function viewStats() {
@@ -541,11 +552,11 @@ function viewStats() {
       <button class="btn teal" data-act="report" data-days="1">Rapport du jour</button>
       <button class="btn teal" data-act="report" data-days="7">Rapport 7 jours</button>
     </div>
-    <div class="note" style="text-align:center;margin-top:6px">${S.bossPhone ? "S'ouvre dans WhatsApp vers ton responsable, tu relis avant d'envoyer." : "S'ouvre dans WhatsApp, tu choisis à qui l'envoyer. Ajoute le numéro du responsable dans Données › Mon profil."}</div>
+    <div class="note" style="text-align:center;margin-top:6px">${S.bossPhone ? "S'ouvre dans WhatsApp vers ton responsable, tu relis avant d'envoyer." : "S'ouvre dans WhatsApp, tu choisis à qui l'envoyer. Ajoute le numéro du responsable dans Réglages › Mon profil."}</div>
     <h2>Appels des 7 derniers jours</h2>
     <div class="card chart"><div class="bars">
       ${perDay.map((n, i) => `<div class="bcol ${i === 6 ? 'now' : ''}"><span>${n}</span><i style="height:${Math.round(n / maxDay * 100)}px"></i>
-        <small>${new Date(days[i] + 'T12:00').toLocaleDateString('fr-FR', { weekday: 'short' }).slice(0, 3)}</small></div>`).join('')}
+        <small>${new Date(days[i] + 'T12:00').toLocaleDateString(NPPrefs.loc(), { weekday: 'short' }).slice(0, 3)}</small></div>`).join('')}
     </div><div class="note" style="margin-top:8px">${perDay.reduce((a, n) => a + n, 0)} appels sur 7 jours · moyenne ${(perDay.reduce((a, n) => a + n, 0) / 7).toFixed(1).replace('.', ',')} par jour</div></div>
     <h2>Où en sont tes ${total} prospects</h2>
     <div class="card"><div class="donut-wrap"><div class="donut" style="background:conic-gradient(${(() => { let acc = 0; return grp.map(([g, , n]) => { const a0 = acc; acc += n / total * 100; return `var(--s-${gcls[g]}) ${a0}% ${acc}%`; }).join(','); })()})"><div><b>${total}</b><small>prospects</small></div></div>
@@ -575,14 +586,29 @@ function openStatList(k) {
     <button class="btn ghost block" style="margin-top:10px" data-close>Fermer</button>`);
 }
 
-function viewData() {
-  const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
-  return `${window.NPSync ? NPSync.card() : ''}<h2>Mon profil</h2>
+/* ---------- Réglages : compte, apparence, confidentialité, profil ---------- */
+function viewSettings() {
+  const th = NPPrefs.theme(), lg = NPPrefs.lang(), I = NPPrefs.icon;
+  const seg = (name, cur, opts) => `<div class="seg" role="radiogroup">${opts.map(([v, label, ic]) => `<button class="${cur === v ? 'on' : ''}" role="radio" aria-checked="${cur === v}" data-act="${name}" data-v="${v}">${ic ? I(ic) : ''}${label}</button>`).join('')}</div>`;
+  return `<div class="set-title"><h1>Réglages</h1></div>
+    ${window.NPSync ? NPSync.card() : ''}
+    <h2>Apparence</h2>
+    <div class="card set-card">
+      <div class="set-block"><div class="set-lbl">${I('palette')}<b>Thème</b></div>${seg('settheme', th, [['dark', 'Sombre', 'moon'], ['light', 'Clair', 'sun'], ['auto', 'Auto', '']])}</div>
+      <div class="set-block"><div class="set-lbl">${I('lang')}<b>Langue</b></div><div data-notr>${seg('setlang', lg, [['fr', 'Français', ''], ['en', 'English', '']])}</div></div>
+    </div>
+    ${window.NPSync ? NPSync.privacy() : ''}
+    <h2>Mon profil</h2>
     <div class="card sec-actions">
       <div class="field" style="margin:0"><label for="profName">Mon prénom</label><input id="profName" value="${esc(S.userName)}" placeholder="Ex. Jean"></div>
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
+    <div class="note" style="text-align:center;margin:22px 0 8px">Numérika Prospect · v12</div>`;
+}
+function viewData() {
+  const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
+  return `
     <h2>Ajouter des prospects</h2>
     <div class="card sec-actions">
       <button class="btn block" data-act="import">Importer un fichier CSV ou JSON</button>
@@ -611,7 +637,7 @@ function viewData() {
       <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Numérika Prospect · v11 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Numérika Prospect · v12 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -623,6 +649,7 @@ function bindView() {
   const fmap = { listSort: 'listSort', fDom: 'listDomain', fSt: 'listStatus', fCity: 'listCity', fPrio: 'listPrio', fPer: 'listPeriod' };
   Object.entries(fmap).forEach(([id, key]) => { const el = $('#' + id, v); if (el) el.onchange = e => { S[key] = e.target.value; saveFilters(); render(); }; });
   ['spFrom', 'spTo'].forEach(id => { const el = $('#' + id, v); if (el) el.onchange = e => { S[id === 'spFrom' ? 'statFrom' : 'statTo'] = e.target.value; render(); }; });
+  if (S.tab === 'settings' && window.NPSync) NPSync.bindSettings();
   const wq = $('#whoQ', v);
   if (wq) { wq.oninput = e => { S.whoQuery = e.target.value; $('#whoRes').innerHTML = whoResults(); }; if (!S.whoQuery) setTimeout(() => wq.focus(), 50); }
 }
@@ -645,7 +672,9 @@ document.addEventListener('click', async e => {
   if (d.act) return actions[d.act] && actions[d.act](t);
 });
 document.querySelectorAll('.bottom button').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); });
+document.querySelectorAll('[data-ic]').forEach(el => el.insertAdjacentHTML('afterbegin', NPPrefs.icon(el.dataset.ic)));
 $('#btnAdd').onclick = () => openEdit(null);
+$('#btnSet').onclick = () => { S.tab = S.tab === 'settings' ? 'home' : 'settings'; render(); window.scrollTo(0, 0); };
 
 const actions = {
   ...(window.NPSync ? NPSync.actions : {}),
@@ -662,7 +691,9 @@ const actions = {
   adddom() { openDomainSheet(); },
   wipe: wipeAll,
   resetf() { LIST_KEYS.forEach(k => { if (k !== 'listSort') S[k] = { listDomain: 'Tous', listStatus: 'tous', listCity: 'Toutes', listPrio: 'Toutes', listPeriod: 'tout', listQuery: '' }[k]; }); saveFilters(); render(); },
-  profile() { S.tab = 'data'; render(); window.scrollTo(0, 0); $('#profName').focus(); },
+  profile() { S.tab = 'settings'; render(); window.scrollTo(0, 0); $('#profName').focus(); },
+  settheme(t) { NPPrefs.setTheme(t.dataset.v); render(); },
+  setlang(t) { if (t.dataset.v !== NPPrefs.lang()) NPPrefs.setLang(t.dataset.v); },
   async saveprofile() {
     const raw = $('#profBoss').value.trim();
     const phone = raw ? extractPhones(raw)[0] : '';
@@ -717,7 +748,7 @@ function hideSheet() { const s = $('#sheet'); s.classList.add('hidden'); s.setAt
 function closeSheet() { hideSheet(); if (history.state && history.state.sheet) navBackStart(); }
 
 /* ---------- Navigation : bouton Retour et reprise au même écran ---------- */
-const TABS = ['home', 'today', 'list', 'who', 'stats', 'data'];
+const TABS = ['home', 'today', 'list', 'who', 'stats', 'data', 'settings'];
 let navBack = false, navWant = null, navTimer = null;
 function saveView() { try { localStorage.setItem('np-view', JSON.stringify({ tab: S.tab, at: Date.now(), y: Math.round(window.scrollY), open: S.openId || null, tdom: S.todayDomain })); } catch (e) {} }
 function navBackStart() { navBack = true; history.back(); clearTimeout(navTimer); navTimer = setTimeout(navBackEnd, 900); }
@@ -1104,14 +1135,11 @@ async function wipeAll() {
 }
 
 /* ---------- Démarrage ---------- */
-function netLabel() { $('#netState').textContent = navigator.onLine ? 'Données sur ce téléphone · marche sans internet' : 'Hors connexion · tout fonctionne'; }
-window.addEventListener('online', netLabel); window.addEventListener('offline', netLabel);
 (async function init() {
   if (window.NPGlobe) { NPGlobe.onPin(openZone); if (geoOn()) useGeo(false); }
   db = await openDB();
   await loadAll();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  netLabel();
   // Reprise : on revient sur l'écran (et la fiche) quittés il y a moins de 6 h ; sinon l'accueil.
   let last = null; try { last = JSON.parse(localStorage.getItem('np-view') || 'null'); } catch (e) {}
   const recent = last && Date.now() - last.at < 6 * 36e5;

@@ -1,0 +1,98 @@
+/* Numérika Prospect : textes anglais (français → anglais). Chargé avant prefs.js.
+   Les noms d'entreprises, numéros et notes saisis restent tels quels. */
+window.NP_EN = {
+  // En-tête, barre du bas, accueil
+  "Numérika Prospect · Suivi d'appels": 'Numérika Prospect · Call tracker', "Revenir à l'accueil": 'Back to home', 'Nouveau prospect': 'New prospect', 'Réglages': 'Settings',
+  "Aujourd'hui": 'Today', 'Prospects': 'Prospects', 'Qui appelle ?': 'Who is calling?', 'Stats': 'Stats', 'Données': 'Data',
+  'Accéder à mon espace': 'Open my workspace', 'Objectif du jour': "Today's goal", 'Globe interactif': 'Interactive globe',
+  'Glissez pour tourner · touchez un repère · bouton globe pour explorer': 'Drag to spin · tap a marker · globe button to explore',
+  "Appels aujourd'hui": 'Calls today', 'Prospects à contacter': 'Prospects to contact', 'Prochains rendez-vous': 'Upcoming meetings', 'Rappels en attente': 'Pending callbacks',
+  'jamais appelés': 'never called', 'aucun prévu': 'none planned', 'aucun en retard': 'none overdue', 'Vos 7 derniers jours': 'Your last 7 days', 'Voir les stats': 'See stats',
+  'appels': 'calls', 'intéressés': 'interested', 'clients': 'clients', 'chauds': 'hot', 'prospects': 'prospects',
+  "Prêt à décrocher votre prochain client ?": 'Ready to land your next client?', "On s'y met ?": "Let's go?",
+  'Du plus proche au plus lointain': 'Soonest first', 'Les retards en premier': 'Overdue first', 'Pas encore appelés': 'Not called yet',
+  'Aucun rappel en attente.': 'No pending callbacks.', 'Aucun rendez-vous programmé.': 'No meetings scheduled.', 'Tous vos prospects ont été appelés.': 'All your prospects have been called.',
+  // Statuts et résultats
+  'Jamais appelé': 'Never called', 'Appelé': 'Called', 'À rappeler': 'Call back', 'Intéressé': 'Interested', 'Prospect chaud': 'Hot prospect', 'Chaud · grille envoyée': 'Hot · price list sent',
+  'Rendez-vous': 'Meeting', 'RDV': 'Meeting', 'Client converti': 'Client won', 'Client payé': 'Client paid', 'Refusé': 'Declined', 'Refusé · déjà équipé': 'Declined · already has one',
+  'Refus, déjà équipé': 'Declined, already has one', 'Refuse': 'Declines', 'Hors service': 'Out of service', 'Mauvais numéro': 'Wrong number', 'Numéro invalide': 'Invalid number',
+  'Pas répondu': 'No answer', 'Sans réponse': 'No answer', 'Sonne sans réponse': 'Rings, no answer', 'Grille envoyée': 'Price list sent', 'A accepté': 'Accepted', 'Paiement reçu': 'Payment received',
+  'Attend son retour': 'Waiting for reply', 'Simple note': 'Note only', 'Problème repéré': 'Issue spotted', 'A déjà un site': 'Already has a website', 'Ne pas insister': "Don't push", 'Zone sensible': 'Sensitive area',
+  'Chauds': 'Hot', 'Intéressés': 'Interested', 'Refusés': 'Declined', 'En cours': 'Ongoing', 'En retard': 'Overdue', 'À traiter': 'To handle', 'À traiter / non qualifiés': 'To handle / not qualified',
+  'Clients convertis': 'Clients won', 'Clients payés': 'Clients paid', 'Clients convertis / payés': 'Clients won / paid', 'Prospects chauds': 'Hot prospects', 'Prospects joints': 'Prospects reached',
+  '+ A demandé un devis': '+ Asked for a quote', '+ Budget serré': '+ Tight budget', '+ Envoyer la grille sur WhatsApp': '+ Send price list on WhatsApp', '+ Occupé, rappeler': '+ Busy, call back',
+  '+ Parler au responsable': '+ Talk to the manager', '+ Rappeler après 15 h': '+ Call back after 3 pm', '+ Site en maintenance': '+ Website under maintenance', '+ Veut voir des exemples': '+ Wants to see examples', '+ Nouveau domaine…': '+ New sector…',
+  // Listes et filtres
+  'Tous': 'All', 'Toutes': 'All', 'Domaine': 'Sector', 'Domaines': 'Sectors', 'Statut': 'Status', 'Ville': 'City', 'Priorité': 'Priority', 'Tri': 'Sort', 'Période…': 'Period…', 'Peu importe': 'Any',
+  'Nom A→Z': 'Name A→Z', 'Dernier appel, récent': 'Last call, newest', 'Dernier appel, ancien': 'Last call, oldest', 'Appliquer': 'Apply', 'Effacer': 'Clear', 'Sans': 'None', 'Autre': 'Other',
+  'Immobilier': 'Real estate', 'Restauration': 'Restaurants', 'Santé': 'Health', 'Éducation': 'Education', 'Commerce': 'Retail', "Salles d'événements": 'Event venues',
+  'Nom de l\'entreprise ou numéro…': 'Company name or number…', "À appeler aujourd'hui": 'To call today', 'En cours (hors perdus)': 'Ongoing (not lost)', '7 jours': '7 days', '30 jours': '30 days', '7 derniers jours': 'Last 7 days', '30 derniers jours': 'Last 30 days',
+  // Fiche, appel, édition
+  'Appeler': 'Call', 'WhatsApp': 'WhatsApp', 'Historique': 'History', 'Noter l\'appel': 'Log the call', '✍ Noter': '✍ Log', '✍ Noter un appel': '✍ Log a call', '✎ Modifier': '✎ Edit', '👤 Ajouter aux contacts': '👤 Add to contacts', '📋 Coller': '📋 Paste',
+  'Modifier la fiche': 'Edit record', 'Supprimer cette fiche': 'Delete this record', 'Changer le statut à la main': 'Change status manually', 'Sans changer le statut': 'Keep status',
+  "J'ai appelé": 'I called', "Il m'a rappelé": 'They called me back', "Résultat de l'appel": 'Call result', "Résumé de l'appel": 'Call summary', 'Prochain rappel': 'Next callback', 'Date et heure': 'Date and time', 'Date et lieu': 'Date and place',
+  "Ce qu'il a dit, à qui tu as parlé, ce qu'il attend…": 'What they said, who you spoke to, what they expect…', 'Nom de l\'entreprise *': 'Company name *', 'Nom': 'Name', 'Notes': 'Notes', 'Ville / quartier': 'City / area',
+  'Téléphone(s) — un par ligne': 'Phone(s), one per line', 'Site web (ou « aucun »)': 'Website (or "none")', 'N° de fiche': 'Record no.', 'Le n° de fiche est attribué automatiquement.': 'The record number is assigned automatically.',
+  'Ajouter': 'Add', 'Ajouter un domaine': 'Add a sector', 'Nouveau domaine': 'New sector', 'Ex. Cliniques, Hôtels…': 'E.g. Clinics, Hotels…', 'Enregistrer': 'Save', 'Annuler': 'Cancel', 'Fermer': 'Close', 'Supprimer': 'Delete', 'Revenir': 'Back',
+  'Partir de ma position': 'Start from my location', 'Prospect': 'Prospect',
+  // Qui appelle
+  "Tape ou colle le numéro qui t'appelle (même seulement les derniers chiffres)": 'Type or paste the number calling you (even just the last digits)', "Dès 3 chiffres, je te montre l'entreprise.": 'From 3 digits, I show you the company.',
+  "L'app ne peut pas lire ton journal d'appels : copie le numéro depuis ton téléphone, puis colle-le ici. Pour voir le nom directement à l'écran quand il sonne, ajoute tes prospects à tes contacts (onglet Données).": "The app can't read your call log: copy the number from your phone and paste it here. To see the name on screen when it rings, add your prospects to your contacts (Data tab).",
+  // Stats
+  'Rapport du jour': "Today's report", 'Rapport 7 jours': '7-day report', 'Par domaine': 'By sector', 'Appels du jour': "Today's calls", 'Appels des 7 derniers jours': 'Calls over the last 7 days',
+  "Appels = nombre d'appels ; les autres chiffres = nombre de prospects.": 'Calls = number of calls; other figures = number of prospects.', 'Appels': 'Calls',
+  "S'ouvre dans WhatsApp, tu choisis à qui l'envoyer. Ajoute le numéro du responsable dans Réglages › Mon profil.": 'Opens in WhatsApp, you choose who to send it to. Add your manager\'s number in Settings › My profile.',
+  "S'ouvre dans WhatsApp vers ton responsable, tu relis avant d'envoyer.": 'Opens in WhatsApp to your manager, you review before sending.',
+  // Données
+  'Ajouter des prospects': 'Add prospects', 'Importer un fichier CSV ou JSON': 'Import a CSV or JSON file', 'Télécharger le modèle CSV': 'Download the CSV template',
+  "Quand je te prépare une nouvelle liste de prospects, je te l'envoie dans ce format : tu l'importes ici et chaque numéro reçoit son nom d'entreprise. Les doublons (même numéro) sont fusionnés, rien n'est écrasé.": 'New prospect lists come in this format: import them here and each number gets its company name. Duplicates (same number) are merged, nothing is overwritten.',
+  'Afficher le nom quand ils appellent': 'Show the name when they call', 'Créer le fichier contacts': 'Create the contacts file',
+  'Crée un fichier contacts (.vcf). Chaque numéro y porte le nom « Prospect - Entreprise (n°12) ». Une fois importé dans tes contacts, ton téléphone affiche ce nom quand le prospect te rappelle.': 'Create a contacts file (.vcf). Each number is named "Prospect - Company (no. 12)". Once imported into your contacts, your phone shows that name when the prospect calls back.',
+  "Ensuite : ouvre le fichier téléchargé (ou choisis « Contacts » si ton téléphone propose de partager), puis valide l'import. Sur Android : Contacts › Paramètres › Importer › Fichier .vcf.": 'Then open the downloaded file (or choose "Contacts" if your phone offers to share) and confirm the import. On Android: Contacts › Settings › Import › .vcf file.',
+  'Sauvegarde': 'Backup', 'Sauvegarde complète (.json)': 'Full backup (.json)', 'Prospects (.csv)': 'Prospects (.csv)', "Journal d'appels (.csv)": 'Call log (.csv)',
+  'Pour restaurer une sauvegarde : « Importer un fichier » et choisis le .json.': 'To restore a backup: "Import a file" and pick the .json.', 'Tout effacer sur ce téléphone': 'Erase everything on this phone', 'jamais': 'never',
+  "Tes données restent sur ce téléphone, rien n'est envoyé en ligne. Si tu vides les données de Chrome ou changes de téléphone, elles disparaissent : fais une sauvegarde de temps en temps. Dernière sauvegarde :": 'Your data stays on this phone, nothing is sent online. If you clear Chrome data or change phones, it disappears: make a backup now and then. Last backup:',
+  'Tes données sont sur ce téléphone et copiées sur ton compte. Une sauvegarde de temps en temps reste une bonne précaution. Dernière sauvegarde :': 'Your data is on this phone and copied to your account. A backup now and then is still a good idea. Last backup:',
+  // Réglages
+  'Compte': 'Account', 'Apparence': 'Appearance', 'Thème': 'Theme', 'Sombre': 'Dark', 'Clair': 'Light', 'Auto': 'Auto', 'Langue': 'Language', 'Mon profil': 'My profile', 'Mon prénom': 'My first name', 'Ex. Jean': 'E.g. John',
+  'WhatsApp du responsable (pour les rapports)': "Manager's WhatsApp (for reports)", 'Confidentialité et sécurité': 'Privacy and security',
+  'Appareils connectés': 'Signed-in devices', 'Voir et déconnecter un appareil': 'See and sign out a device', 'Code par e-mail sur un nouvel appareil': 'Email code on a new device', 'Connexion en deux étapes': 'Two-step sign-in',
+  "Disponible quand l'envoi d'e-mails sera activé et ton adresse confirmée": 'Available once email sending is on and your address is confirmed',
+  'Télécharger toutes mes données': 'Download all my data', 'Supprimer mon compte': 'Delete my account', 'Les données de cet appareil sont gardées': "This device's data is kept",
+  "Tes données sont rangées sur ton compte, séparées de celles des autres comptes. Le mot de passe n'est jamais stocké en clair.": 'Your data is stored in your account, separate from other accounts. Your password is never stored in plain text.',
+  'Changer le mot de passe': 'Change password', "Possible sans l'ancien sur cet appareil connecté": 'Possible without the old one on this signed-in device', 'Me déconnecter de cet appareil': 'Sign out of this device',
+  'Confirmer mon adresse e-mail': 'Confirm my email address', 'Reçois un code à 6 chiffres': 'Get a 6-digit code', 'adresse confirmée': 'address confirmed', 'adresse pas encore confirmée': 'address not confirmed yet', 'Synchroniser': 'Sync',
+  'Connexion en deux étapes activée': 'Two-step sign-in on', 'Connexion en deux étapes désactivée': 'Two-step sign-in off', 'Appareil déconnecté': 'Device signed out', 'Autres appareils déconnectés': 'Other devices signed out',
+  'Déconnecter tous les autres appareils': 'Sign out all other devices', 'Profil enregistré ✓': 'Profile saved ✓',
+  // Connexion
+  'Me connecter': 'Sign in', 'Créer mon compte': 'Create my account', 'Me connecter ou créer mon compte': 'Sign in or create my account', 'E-mail': 'Email', 'Mot de passe': 'Password',
+  'Mot de passe (8 caractères minimum)': 'Password (8 characters minimum)', 'Confirme le mot de passe': 'Confirm the password', 'Confirme le nouveau mot de passe': 'Confirm the new password', 'Mot de passe actuel': 'Current password',
+  'Mot de passe oublié': 'Forgot password', 'Mot de passe oublié ?': 'Forgot password?', 'Recevoir un code': 'Get a code', 'Afficher le mot de passe': 'Show password', 'Masquer le mot de passe': 'Hide password',
+  'Indique ton e-mail : tu recevras un code pour choisir un nouveau mot de passe.': "Enter your email: you'll get a code to choose a new password.",
+  'Le même compte sur ton téléphone, ton ordinateur et partout ailleurs.': 'The same account on your phone, your computer and anywhere else.',
+  'Le premier compte créé devient le compte administrateur.': 'The first account created becomes the admin account.',
+  'Connecte-toi pour retrouver tes prospects, tes appels et tes rendez-vous sur ton téléphone, ton ordinateur et partout ailleurs. Tout continue de marcher sans internet.': 'Sign in to find your prospects, calls and meetings on your phone, your computer and anywhere else. Everything still works offline.',
+  'Pas encore connecté · tes données restent sur cet appareil': 'Not signed in · your data stays on this device', 'Synchronisation…': 'Syncing…', 'Première synchronisation à valider': 'First sync to confirm', 'Synchronisé ✓': 'Synced ✓',
+  'Pas de connexion au serveur': 'No connection to the server', 'Serveur injoignable, nouvel essai plus tard': "Server unreachable, retrying later", 'Session expirée : reconnecte-toi': 'Session expired: sign in again',
+  "Hors connexion : envoi dès le retour d'internet": 'Offline: will send when back online', 'Plus tard': 'Later', 'Code incorrect.': 'Wrong code.', 'Ce code a expiré. Demande un nouveau code.': 'This code has expired. Ask for a new one.',
+  // Toasts
+  'Appel enregistré ✓': 'Call saved ✓', 'Statut mis à jour ✓': 'Status updated ✓', 'Fiche supprimée': 'Record deleted', 'Domaine ajouté': 'Sector added', 'Sauvegarde téléchargée': 'Backup downloaded', 'Sauvegarde restaurée': 'Backup restored', 'Tout est effacé': 'Everything erased',
+  'Le statut est déjà celui-là': 'Status is already that', 'Indique un domaine': 'Enter a sector', 'Aucune ligne exploitable dans ce fichier': 'No usable rows in this file', 'Position indisponible sur cet appareil': 'Location unavailable on this device',
+  'lun': 'Mon', 'mar': 'Tue', 'mer': 'Wed', 'jeu': 'Thu', 'ven': 'Fri', 'sam': 'Sat', 'dim': 'Sun'
+};
+window.NP_EN_RX = [
+  ['(\\d+) rappels vous attendent, (.+)\\. On s\'y met \\?', '$1 callbacks are waiting for you, $2. Shall we?'],
+  ['(\\d+) rappels vous attendent\\. On s\'y met \\?', '$1 callbacks are waiting for you. Shall we?'],
+  ['Un rappel vous attend(, .+)?\\. On s\'y met \\?', 'A callback is waiting for you$1. Shall we?'],
+  ['Objectif atteint(, .+)? ! Chaque appel en plus est un bonus\\.', 'Goal reached$1! Every extra call is a bonus.'],
+  ['Déjà (\\d+) appels?(, .+)?\\. Plus que (\\d+) pour l\'objectif\\.', '$1 calls already$2. Just $3 more to reach the goal.'],
+  ['Belle journée qui commence(, .+)?\\. Votre prochain client est peut-être au premier appel\\.', 'A fresh day$1. Your next client might be on the first call.'],
+  ['Prêt à décrocher votre prochain client(, .+)? \\?', 'Ready to land your next client$1?'],
+  ['Bonsoir(, .+)?\\. On prépare les appels de demain \\?', 'Good evening$1. Shall we prep tomorrow\'s calls?'],
+  ['(\\d+) rendez-vous à venir', '$1 upcoming meeting(s)'], ['(\\d+) prospects? pas encore appelés?', '$1 prospect(s) not called yet'], ['objectif (\\d+)', 'goal $1'], ['(\\d+) en retard', '$1 overdue'], ['(\\d+) appels?', '$1 call(s)'], ['(\\d+) prospects?', '$1 prospect(s)'], ['(\\d+) rendez-vous', '$1 meeting(s)'],
+  ['(.+) · (\\d+)', null], ['Fiche n°(\\d+)', 'Record no. $1'], ['Synchronisé il y a (\\d+) min', 'Synced $1 min ago'], ['Synchronisé il y a (\\d+) h', 'Synced $1 h ago'], ['Synchronisé à l\'instant', 'Synced just now'],
+  ['(\\d+) modifications? à envoyer', '$1 change(s) to send'], ['Aujourd\'hui (.+)', 'Today $1'], ['Hier (.+)', 'Yesterday $1'], ['Demain (.+)', 'Tomorrow $1'],
+  ['Où en sont tes (\\d+) prospects', 'Where your $1 prospects stand'], ['(\\d+) à traiter', '$1 to handle'], ['Zone : (.+)', 'Area: $1'],
+  ['Résultats (.+) · touche un chiffre pour voir la liste', 'Results $1 · tap a figure to see the list'], ['Bonjour · (.+)', 'Hello · $1'],
+  ['(\\d+) / (\\d+) appels aujourd\'hui', '$1 / $2 calls today'], ['(\\d+) clients convertis', '$1 clients won'], ['(\\d+) clients payés', '$1 clients paid'], ['(\\d+) prospects chauds', '$1 hot prospects'], ['(\\d+) refusés', '$1 declined']
+].filter(r => r[1] !== null);

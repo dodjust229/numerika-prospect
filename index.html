@@ -3,14 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#101114">
+<meta name="theme-color" content="#071224">
 <meta name="robots" content="noindex, nofollow">
 <meta name="description" content="Suivi des appels de prospection, hors connexion.">
 <title>Numérika Prospect · Suivi d'appels</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/jakarta-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
+<script src="i18n-en.js"></script>
+<script src="prefs.js"></script>
 </head>
 <body>
 <canvas id="globe-gl" aria-hidden="true"></canvas>
@@ -19,22 +22,22 @@
   <header class="top">
     <div class="brand" data-goto="home" role="button" tabindex="0" aria-label="Revenir à l'accueil">
       <div class="logo">N</div>
-      <div>
-        <div class="brand-name">Numérika <span>Prospect</span></div>
-        <div class="brand-sub" id="netState">Hors connexion prêt</div>
-      </div>
+      <div class="brand-name">Numérika <span>Prospect</span></div>
     </div>
-    <button class="icon-btn" id="btnAdd" aria-label="Nouveau prospect">＋</button>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnAdd" aria-label="Nouveau prospect" data-ic="plus"></button>
+      <button class="icon-btn" id="btnSet" aria-label="Réglages" data-ic="gear"><span id="gearDot" class="gear-dot off"></span></button>
+    </div>
   </header>
 
   <main id="view"></main>
 
   <nav class="bottom">
-    <button data-tab="today" class="active"><span class="ico">◷</span>Aujourd'hui</button>
-    <button data-tab="list"><span class="ico">☰</span>Prospects</button>
-    <button data-tab="who" class="who"><span class="ico">☎</span>Qui appelle ?</button>
-    <button data-tab="stats"><span class="ico">▤</span>Stats</button>
-    <button data-tab="data"><span class="ico">⇅</span>Données</button>
+    <button data-tab="today" class="active"><span class="ico" data-ic="today"></span>Aujourd'hui</button>
+    <button data-tab="list"><span class="ico" data-ic="list"></span>Prospects</button>
+    <button data-tab="who" class="who"><span class="ico" data-ic="who"></span>Qui appelle ?</button>
+    <button data-tab="stats"><span class="ico" data-ic="stats"></span>Stats</button>
+    <button data-tab="data"><span class="ico" data-ic="data"></span>Données</button>
   </nav>
 </div>
 

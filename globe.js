@@ -15,7 +15,7 @@
   var W = 0, H = 0, M = 0, DPR = 1, GDPR = 1, cur = { r: [-60, -5], k: 0.3, y: 0.42 }, dirty = true, pins = [], drawn = [];
   var focusP = null, focusRoute = '', start = { p: HUB, label: 'Centre de Cotonou' }, onPin = null, tw = null;
   var mode = 'home', screen = 'home', full = false, glow = 0, glowT = 0, lastDraw = 0, beacon = null;
-  var HOME = function () { return { r: [-2.3, -7.6], k: 0.52, y: 0.23 }; };
+  var HOME = function () { return (W >= 960 && W > H * 1.15) ? { r: [-2.3, -7.6], k: 0.38, y: 0.47 } : { r: [-2.3, -7.6], k: 0.52, y: 0.23 }; };
   function setProj(v) { proj.rotate([v.r[0], v.r[1], 0]).scale(v.k * M).translate([W / 2, v.y * H]); }
 
   /* ---------- WebGL : la Terre (lancer de rayon sur un quad plein écran, même projection que d3) ---------- */
@@ -95,6 +95,7 @@
     cv.width = base.width = Math.round(W * DPR); cv.height = base.height = Math.round(H * DPR);
     cv.style.width = W + 'px'; cv.style.height = H + 'px';
     if (gc) { gc.width = Math.round(W * GDPR); gc.height = Math.round(H * GDPR); gc.style.width = W + 'px'; gc.style.height = H + 'px'; }
+    if (mode === 'home' && screen === 'home' && !full && !tw) cur = HOME();
     dirty = true;
   }
   /* Calque fixe (redessiné seulement quand la vue change) */
@@ -112,8 +113,8 @@
       c.beginPath(); bpath(GEO); c.fillStyle = 'rgba(40,190,170,.20)'; c.fill();
     }
     c.beginPath(); bpath(GEO); c.strokeStyle = g3 ? 'rgba(140,235,255,.26)' : 'rgba(120,255,230,.42)'; c.lineWidth = .7; c.stroke();
-    c.beginPath(); bpath(benin); c.fillStyle = g3 ? 'rgba(243,201,122,.16)' : 'rgba(217,178,108,.42)'; c.fill();
-    c.shadowColor = '#f3c97a'; c.shadowBlur = 10; c.strokeStyle = '#f3c97a'; c.lineWidth = 1.3; c.stroke(); c.shadowBlur = 0;
+    c.beginPath(); bpath(benin); c.fillStyle = g3 ? 'rgba(160,145,255,.18)' : 'rgba(150,135,255,.42)'; c.fill();
+    c.shadowColor = '#a99bff'; c.shadowBlur = 10; c.strokeStyle = '#a99bff'; c.lineWidth = 1.3; c.stroke(); c.shadowBlur = 0;
     if (!g3) { c.beginPath(); bpath(sphere); c.strokeStyle = 'rgba(110,210,255,.35)'; c.lineWidth = 1.2; c.stroke(); }
     dirty = false;
   }
@@ -141,8 +142,8 @@
     ctx.strokeStyle = gr; ctx.lineWidth = 2; ctx.shadowColor = '#7fe9ff'; ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
     var f = (now / 1600) % 1, u = 1 - f, px = u * u * a[0] + 2 * u * f * cx + f * f * b[0], py = u * u * a[1] + 2 * u * f * cy2 + f * f * b[1];
     ctx.beginPath(); ctx.arc(px, py, 3, 0, 7); ctx.fillStyle = '#e9fbff'; ctx.shadowColor = '#7fe9ff'; ctx.shadowBlur = 14; ctx.fill(); ctx.shadowBlur = 0;
-    ctx.beginPath(); ctx.arc(a[0], a[1], 4, 0, 7); ctx.fillStyle = '#f3c97a'; ctx.fill();
-    ctx.font = '600 11px system-ui,sans-serif'; ctx.fillStyle = 'rgba(243,214,160,.95)'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.beginPath(); ctx.arc(a[0], a[1], 4, 0, 7); ctx.fillStyle = '#a99bff'; ctx.fill();
+    ctx.font = '600 11px system-ui,sans-serif'; ctx.fillStyle = 'rgba(214,208,255,.95)'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     ctx.shadowColor = '#000'; ctx.shadowBlur = 6; ctx.fillText(start.label, a[0], a[1] + 8); ctx.shadowBlur = 0;
   }
   /* Anneaux de scan autour du globe (moitié arrière masquée par la sphère) */
@@ -191,8 +192,8 @@
     drawn.forEach(function (g) {
       var big = g.items.length > 1, r = big ? 7 + Math.min(6, g.items.length) : 5;
       ctx.beginPath(); ctx.arc(g.x, g.y, r + 6 + pulse * 6, 0, 7); ctx.strokeStyle = 'rgba(243,201,122,' + (.35 - pulse * .25) + ')'; ctx.lineWidth = 1.2; ctx.stroke();
-      ctx.beginPath(); ctx.arc(g.x, g.y, r, 0, 7); ctx.fillStyle = '#f3c97a'; ctx.shadowColor = '#f3c97a'; ctx.shadowBlur = 14; ctx.fill(); ctx.shadowBlur = 0;
-      ctx.fillStyle = '#16120b'; ctx.font = '700 10px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(g.n), g.x, g.y + .5);
+      ctx.beginPath(); ctx.arc(g.x, g.y, r, 0, 7); ctx.fillStyle = '#a99bff'; ctx.shadowColor = '#a99bff'; ctx.shadowBlur = 14; ctx.fill(); ctx.shadowBlur = 0;
+      ctx.fillStyle = '#0b0726'; ctx.font = '700 10px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(g.n), g.x, g.y + .5);
       if (cur.k > 12 && !big) { ctx.font = '600 12px system-ui,sans-serif'; ctx.fillStyle = 'rgba(236,237,240,.9)'; ctx.textAlign = 'left'; ctx.fillText(g.items[0].label, g.x + r + 6, g.y); }
     });
     beacon = null;

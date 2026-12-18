@@ -39,7 +39,7 @@
     catch (e) { throw Object.assign(new Error('Pas de connexion au serveur'), { code: 'net' }); }
     let j = {}; try { j = await res.json(); } catch (e) {}
     if (!res.ok) {
-      if (res.status === 401 && path !== '/api/login') { saveSession(null); }
+      if (res.status === 401 && j.error === 'unauthorized') { saveSession(null); st.me = null; }
       throw Object.assign(new Error(j.message || 'Erreur ' + res.status), { code: j.error || res.status, status: res.status });
     }
     return j;
@@ -188,12 +188,13 @@
     if (sendLocal) await enqueueAll(); else await idb(['outbox'], 'readwrite', t => t.objectStore('outbox').clear());
     await metaSetQuiet('syncCursor', 0);
     await metaSetQuiet('syncUser', st.session.user.id);
-    closeIfOpen(); await syncNow(false);
+    closeIfOpen(); await syncNow(false); afterChoice();
   }
+  function afterChoice() { const v = st.pendingVerify; st.pendingVerify = null; if (v) askVerify(v[0], v[1]); }
   async function replaceLocal() {
     await idb(['prospects', 'calls', 'outbox'], 'readwrite', t => { ['prospects', 'calls', 'outbox'].forEach(s => t.objectStore(s).clear()); });
     await metaSetQuiet('syncCursor', 0); await metaSetQuiet('syncUser', st.session.user.id);
-    st.needsChoice = null; await loadAll(); closeIfOpen(); render(); await syncNow(false);
+    st.needsChoice = null; await loadAll(); closeIfOpen(); render(); await syncNow(false); afterChoice();
   }
   function showChoice() {
     const c = st.needsChoice; if (!c) return;
@@ -209,90 +210,239 @@
       <button class="btn ghost block" style="margin-top:8px" data-act="synclater">Plus tard</button>`);
   }
 
-  /* ---------- Connexion ---------- */
+  /* ---------- Connexion, codes par e-mail, mot de passe ---------- */
+  const IC = n => (window.NPPrefs ? NPPrefs.icon(n) : '');
+  const passField = (id, label, ac, extra = '') => `<div class="field"><label for="${id}">${label}</label>
+    <div class="pass-wrap"><input id="${id}" type="password" autocomplete="${ac}" autocapitalize="off" spellcheck="false" ${extra} required>
+    <button type="button" class="pass-eye" data-eye="${id}" aria-label="Afficher le mot de passe">${IC('eye')}</button></div></div>`;
+  const codeField = () => `<div class="field"><label for="aCode">Code reçu par e-mail (6 chiffres)</label>
+    <input id="aCode" class="code-in" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required></div>`;
+  const errLine = () => '<div class="note err-line" id="aErr"></div>';
+  async function openInfo() { try { const o = await call('/api/open', null, 'GET'); st.mailOn = !!o.mail; return o; } catch (e) { return null; } }
+  function bindEyes() {
+    document.querySelectorAll('[data-eye]').forEach(b => b.onclick = () => {
+      const i = document.getElementById(b.dataset.eye), show = i.type === 'password';
+      i.type = show ? 'text' : 'password'; b.innerHTML = IC(show ? 'eyeoff' : 'eye');
+      b.setAttribute('aria-label', show ? 'Masquer le mot de passe' : 'Afficher le mot de passe');
+    });
+  }
+  function onSubmit(fn) {
+    $('#authForm').onsubmit = async ev => {
+      ev.preventDefault(); const go = $('#aGo'); go.disabled = true; $('#aErr').textContent = '';
+      try { await fn(); } catch (e) { const el = $('#aErr'); if (el) el.textContent = e.message + (e.left ? ` (${e.left} essai${e.left > 1 ? 's' : ''} restant${e.left > 1 ? 's' : ''})` : ''); }
+      finally { const g = $('#aGo'); if (g) g.disabled = false; }
+    };
+    bindEyes(); const f = $('#authForm input'); if (f && !('ontouchstart' in window)) f.focus();
+  }
+  async function signedIn(r, msg) {
+    saveSession({ token: r.token, user: r.user, expiresAt: r.expiresAt });
+    closeIfOpen(); toast(msg); bindTriggers(); render(); await syncNow(true);
+  }
+
   let mode = 'login';
   async function openLogin(m) {
     if (!api()) { toast('La synchronisation sera bientôt activée'); return; }
     mode = m || mode;
-    let open = null; try { open = (await call('/api/open', null, 'GET')).signupOpen; } catch (e) {}
-    if (open === true && !m) mode = 'signup';
+    const o = await openInfo();
+    if (o && o.signupOpen && !m) mode = 'signup';
     const signup = mode === 'signup';
     openSheet(`<div class="sh-title">${signup ? 'Créer mon compte' : 'Me connecter'}</div>
-      <div class="sh-sub">${signup ? 'Le premier compte créé devient le compte administrateur.' : 'Retrouve tes prospects sur tous tes appareils.'}</div>
-      <div class="chips" style="margin-top:12px"><button class="chip ${!signup ? 'on' : ''}" data-act="authlogin">Me connecter</button><button class="chip ${signup ? 'on' : ''}" data-act="authsignup">Créer mon compte</button></div>
+      <div class="sh-sub">${signup ? 'Le premier compte créé devient le compte administrateur.' : 'Le même compte sur ton téléphone, ton ordinateur et partout ailleurs.'}</div>
+      ${o && o.signupOpen ? `<div class="chips" style="margin-top:12px"><button class="chip ${!signup ? 'on' : ''}" data-act="authlogin">Me connecter</button><button class="chip ${signup ? 'on' : ''}" data-act="authsignup">Créer mon compte</button></div>` : ''}
       <form id="authForm" autocomplete="on">
-        <div class="field"><label for="aEmail">E-mail</label><input id="aEmail" type="email" autocomplete="username" inputmode="email" required></div>
-        <div class="field"><label for="aPass">Mot de passe${signup ? ' (8 caractères minimum)' : ''}</label><input id="aPass" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" minlength="${signup ? 8 : 1}" required></div>
-        ${signup ? '<div class="field"><label for="aPass2">Confirme le mot de passe</label><input id="aPass2" type="password" autocomplete="new-password" required></div>' : ''}
-        <div class="note" id="aErr" style="color:#f0a0a8;min-height:18px"></div>
+        <div class="field"><label for="aEmail">E-mail</label><input id="aEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" required></div>
+        ${passField('aPass', 'Mot de passe' + (signup ? ' (8 caractères minimum)' : ''), signup ? 'new-password' : 'current-password', signup ? 'minlength="8"' : '')}
+        ${signup ? passField('aPass2', 'Confirme le mot de passe', 'new-password') : ''}
+        ${errLine()}
         <button class="btn primary block" type="submit" id="aGo">${signup ? 'Créer mon compte' : 'Me connecter'}</button>
       </form>
-      ${signup ? '<div class="pill-help">Note bien ton mot de passe : il n\'y a pas encore de récupération par e-mail.</div>' : ''}
-      <button class="btn ghost block" style="margin-top:6px" data-close>Annuler</button>`);
-    $('#authForm').onsubmit = async ev => {
-      ev.preventDefault();
+      ${!signup ? '<button class="btn ghost block link-btn" data-act="authforgot">Mot de passe oublié ?</button>' : ''}
+      <button class="btn ghost block" data-close>Annuler</button>`);
+    onSubmit(async () => {
       const email = $('#aEmail').value.trim(), password = $('#aPass').value;
-      if (signup && password !== $('#aPass2').value) { $('#aErr').textContent = 'Les deux mots de passe ne sont pas identiques.'; return; }
-      $('#aGo').disabled = true; $('#aErr').textContent = '';
-      try {
-        const r = await call(signup ? '/api/signup' : '/api/login', { email, password, device: device() });
-        saveSession({ token: r.token, user: r.user, expiresAt: r.expiresAt });
-        closeSheet(); toast(signup ? 'Compte créé ✓' : 'Connecté ✓'); render();
-        await syncNow(true);
-      } catch (e) { $('#aErr').textContent = e.message; $('#aGo').disabled = false; }
-    };
+      if (signup && password !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
+      const r = await call(signup ? '/api/signup' : '/api/login', { email, password, device: device() });
+      if (r.needCode) return askLoginCode(r, email);
+      await signedIn(r, signup ? 'Compte créé ✓' : 'Connecté ✓');
+      if (signup && r.verifyTicket) { if (st.needsChoice && st.needsChoice !== 'later') st.pendingVerify = [r.verifyTicket, email]; else askVerify(r.verifyTicket, email); }
+    });
+  }
+  // Connexion sur un nouvel appareil : code envoyé par e-mail.
+  function askLoginCode(r, email) {
+    let ticket = r.ticket;
+    openSheet(`<div class="sh-title">Vérifie que c'est bien toi</div>
+      <div class="sh-sub">Un code à 6 chiffres vient d'être envoyé à <b>${esc(r.sentTo || email)}</b>. Regarde aussi dans les spams.</div>
+      <form id="authForm">${codeField()}${errLine()}<button class="btn primary block" type="submit" id="aGo">Valider</button></form>
+      <button class="btn ghost block" data-act="authopen">Revenir</button>`);
+    onSubmit(async () => { const x = await call('/api/login/code', { ticket, code: $('#aCode').value, device: device() }); await signedIn(x, 'Connecté ✓'); });
+  }
+  function askVerify(ticket, email) {
+    openSheet(`<div class="sh-title">Confirme ton adresse e-mail</div>
+      <div class="sh-sub">Code envoyé à <b>${esc(email)}</b>. Une adresse confirmée permet de récupérer ton mot de passe et de protéger les connexions.</div>
+      <form id="authForm">${codeField()}${errLine()}<button class="btn primary block" type="submit" id="aGo">Confirmer</button></form>
+      <button class="btn ghost block" data-close>Plus tard</button>`);
+    onSubmit(async () => { await call('/api/verify', { ticket, code: $('#aCode').value }); st.me = null; closeSheet(); toast('Adresse e-mail confirmée ✓'); await loadMe(); render(); });
+  }
+  async function forgot() {
+    const o = await openInfo();
+    if (!o || !o.mail) {
+      openSheet(`<div class="sh-title">Mot de passe oublié</div>
+        <div class="note" style="margin-top:10px">La récupération par e-mail n'est pas encore activée sur ton compte.</div>
+        <div class="note" style="margin-top:8px">Sur un appareil où tu es déjà connecté (ton téléphone par exemple), ouvre <b>Réglages</b> puis <b>Changer le mot de passe</b> : tu choisis un nouveau mot de passe sans avoir besoin de l'ancien, et tu l'utilises ici.</div>
+        <button class="btn primary block" style="margin-top:14px" data-act="authlogin">Revenir à la connexion</button>`);
+      return;
+    }
+    openSheet(`<div class="sh-title">Mot de passe oublié</div>
+      <div class="sh-sub">Indique ton e-mail : tu recevras un code pour choisir un nouveau mot de passe.</div>
+      <form id="authForm"><div class="field"><label for="aEmail">E-mail</label><input id="aEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required></div>
+      ${errLine()}<button class="btn primary block" type="submit" id="aGo">Recevoir un code</button></form>
+      <button class="btn ghost block" data-act="authlogin">Revenir</button>`);
+    onSubmit(async () => {
+      const email = $('#aEmail').value.trim(), r = await call('/api/password/forgot', { email, device: device() });
+      openSheet(`<div class="sh-title">Nouveau mot de passe</div>
+        <div class="sh-sub">Si un compte existe pour <b>${esc(r.sentTo)}</b>, un code vient d'y être envoyé. Regarde aussi dans les spams.</div>
+        <form id="authForm" autocomplete="on"><input type="email" autocomplete="username" value="${esc(email)}" hidden>
+        ${codeField()}${passField('aPass', 'Nouveau mot de passe (8 caractères minimum)', 'new-password', 'minlength="8"')}${passField('aPass2', 'Confirme le nouveau mot de passe', 'new-password')}
+        ${errLine()}<button class="btn primary block" type="submit" id="aGo">Changer et me connecter</button></form>
+        <button class="btn ghost block" data-act="authforgot">Renvoyer un code</button>`);
+      onSubmit(async () => {
+        if ($('#aPass').value !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
+        const x = await call('/api/password/reset', { ticket: r.ticket, code: $('#aCode').value, password: $('#aPass').value, device: device() });
+        await signedIn(x, 'Mot de passe changé ✓');
+      });
+    });
+  }
+  async function changePass() {
+    await loadMe();
+    const needCurrent = st.mailOn;
+    openSheet(`<div class="sh-title">Changer le mot de passe</div>
+      <div class="sh-sub">${needCurrent ? 'Tes autres appareils seront déconnectés : reconnecte-les avec le nouveau mot de passe.' : "La récupération par e-mail n'est pas encore activée : comme cet appareil est déjà connecté, l'ancien mot de passe n'est pas obligatoire. Tes autres appareils seront déconnectés."}</div>
+      <form id="authForm" autocomplete="on"><input type="email" autocomplete="username" value="${esc(st.session.user.email)}" hidden>
+        ${passField('aCur', 'Mot de passe actuel' + (needCurrent ? '' : ' (facultatif)'), 'current-password').replace(' required>', needCurrent ? ' required>' : '>')}
+        ${passField('aPass', 'Nouveau mot de passe (8 caractères minimum)', 'new-password', 'minlength="8"')}
+        ${passField('aPass2', 'Confirme le nouveau mot de passe', 'new-password')}
+        ${errLine()}<button class="btn primary block" type="submit" id="aGo">Enregistrer le nouveau mot de passe</button></form>
+      <button class="btn ghost block" data-close>Annuler</button>`);
+    onSubmit(async () => {
+      if ($('#aPass').value !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
+      await call('/api/password/change', { current: $('#aCur').value || undefined, password: $('#aPass').value });
+      closeSheet(); toast('Mot de passe changé ✓');
+    });
+  }
+  async function verifySend() {
+    try { const r = await call('/api/verify/send', { device: device() }); if (r.already) { toast('Adresse déjà confirmée'); return; } askVerify(r.ticket, r.sentTo || st.session.user.email); }
+    catch (e) { toast(e.message); }
+  }
+  async function devicesSheet() {
+    let list = [];
+    try { list = (await call('/api/sessions', null, 'GET')).sessions; } catch (e) { toast(e.message); return; }
+    openSheet(`<div class="sh-title">Appareils connectés · ${list.length}</div>
+      <div class="sh-sub">Les appareils où ton compte est ouvert en ce moment.</div>
+      <div class="dev-list">${list.map(s => `<div class="dev-row">${IC('devices')}<div><b>${esc(s.device || 'Appareil')}</b>${s.current ? ' <span class="tag-now">cet appareil</span>' : ''}<small>Ouvert le ${new Date(s.createdAt).toLocaleDateString(NPPrefs.loc())} · actif ${ago(s.lastSeen)}</small></div>
+        ${s.current ? '' : `<button class="chip sm" data-act="devout" data-id="${esc(s.id)}">Déconnecter</button>`}</div>`).join('')}</div>
+      ${list.length > 1 ? '<button class="btn danger block" style="margin-top:12px" data-act="devothers">Déconnecter tous les autres appareils</button>' : ''}
+      <button class="btn ghost block" style="margin-top:6px" data-close>Fermer</button>`);
+  }
+  async function deleteAccount() {
+    openSheet(`<div class="sh-title">Supprimer mon compte</div>
+      <div class="note" style="margin-top:10px">Ton compte et toutes les données copiées en ligne seront supprimés définitivement. <b>Les données de cet appareil restent sur cet appareil.</b> Fais une sauvegarde avant si tu veux garder une copie.</div>
+      <form id="authForm">${passField('aCur', 'Mot de passe', 'current-password')}
+        <div class="field"><label for="aSure">Écris SUPPRIMER pour confirmer</label><input id="aSure" autocapitalize="characters" autocomplete="off" required></div>
+        ${errLine()}<button class="btn danger block" type="submit" id="aGo">Supprimer définitivement</button></form>
+      <button class="btn ghost block" data-close>Annuler</button>`);
+    onSubmit(async () => {
+      if ($('#aSure').value.trim().toUpperCase() !== 'SUPPRIMER' && $('#aSure').value.trim().toUpperCase() !== 'DELETE') throw new Error('Écris SUPPRIMER pour confirmer.');
+      await call('/api/account/delete', { password: $('#aCur').value });
+      await idb(['outbox'], 'readwrite', t => t.objectStore('outbox').clear()); await metaSetQuiet('syncUser', null); await metaSetQuiet('syncCursor', 0);
+      saveSession(null); st.me = null; closeSheet(); render(); toast('Compte supprimé. Tes données restent sur cet appareil.');
+    });
   }
   async function logout() {
     if (!confirm('Te déconnecter ? Tes données restent sur cet appareil ; ce que tu modifies ensuite partira à ta prochaine connexion.')) return;
     try { await call('/api/logout', {}); } catch (e) {}
-    saveSession(null); st.lastErr = ''; render(); toast('Déconnecté');
+    saveSession(null); st.me = null; st.lastErr = ''; render(); toast('Déconnecté');
+  }
+  async function loadMe() {
+    if (!st.session) return null;
+    try { const r = await call('/api/me', null, 'GET'); st.me = r; st.mailOn = !!r.mail; return r; } catch (e) { return st.me; }
   }
 
   /* ---------- Affichage ---------- */
-  function ago(t) { if (!t) return 'jamais'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `le ${new Date(t).toLocaleDateString('fr-FR')}`; }
-  function homeLine() {
-    if (!st.session) return `<button class="h-sync" data-act="authopen"><i></i>Données sur cet appareil · pas encore synchronisées</button>`;
-    const cls = st.lastErr ? 'warn' : st.pending ? 'wait' : 'ok';
-    const txt = st.busy ? 'Synchronisation…' : st.needsChoice ? 'Première synchronisation à valider' : st.lastErr ? st.lastErr : st.pending ? `${st.pending} modification${st.pending > 1 ? 's' : ''} à envoyer` : `Synchronisé ${ago(st.lastOk)}`;
-    return `<button class="h-sync ${cls}" data-act="syncnow"><i></i>${esc(txt)}</button>`;
+  function ago(t) { if (!t) return NPPrefs.L('jamais', 'never'); const m = Math.round((Date.now() - t) / 60000); return m < 1 ? NPPrefs.L("à l'instant", 'just now') : m < 60 ? NPPrefs.L(`il y a ${m} min`, `${m} min ago`) : m < 1440 ? NPPrefs.L(`il y a ${Math.round(m / 60)} h`, `${Math.round(m / 60)} h ago`) : new Date(t).toLocaleDateString(NPPrefs.loc()); }
+  // État pour le point de couleur sur le bouton Réglages : off (pas connecté), ok, wait, warn.
+  function status() { if (!st.session) return 'off'; if (st.lastErr || st.needsChoice) return 'warn'; if (st.busy || st.pending) return 'wait'; return 'ok'; }
+  function statusText() {
+    if (!st.session) return 'Pas encore connecté · tes données restent sur cet appareil';
+    return st.busy ? 'Synchronisation…' : st.needsChoice ? 'Première synchronisation à valider' : st.lastErr ? st.lastErr : st.pending ? `${st.pending} modification${st.pending > 1 ? 's' : ''} à envoyer` : `Synchronisé ${ago(st.lastOk)}`;
   }
+  const homeLine = () => '';
+  const row = (ic, title, sub, act, cls = '') => `<button class="set-row ${cls}" data-act="${act}">${IC(ic)}<span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><i class="chev">›</i></button>`;
   function card() {
-    if (!api()) return `<h2>Compte et synchronisation</h2><div class="card"><div class="note">La synchronisation entre tes appareils arrive bientôt. En attendant, tout reste sur cet appareil.</div></div>`;
-    if (!st.session) return `<h2>Compte et synchronisation</h2>
-      <div class="card sec-actions"><div class="note">Connecte-toi pour retrouver tes prospects, tes appels et tes rendez-vous sur ton téléphone et ton ordinateur. Tout continue de marcher sans internet.</div>
-      <button class="btn primary block" data-act="authopen">Me connecter ou créer mon compte</button></div>`;
-    return `<h2>Compte et synchronisation</h2>
-      <div class="card sec-actions">
-        <div class="note">Connecté : <b>${esc(st.session.user.email)}</b>${st.session.user.role === 'admin' ? ' · administrateur' : ''}</div>
-        <div class="note">Dernière synchronisation : <b>${ago(st.lastOk)}</b>${st.pending ? ` · ${st.pending} modification(s) en attente` : ''}${st.lastErr ? `<br><span style="color:#f0a0a8">${esc(st.lastErr)}</span>` : ''}</div>
-        <button class="btn primary block" data-act="syncnow">Synchroniser maintenant</button>
-        <button class="btn ghost block" data-act="authlogout">Me déconnecter</button>
+    if (!api()) return '';
+    if (!st.session) return `<h2>Compte</h2>
+      <div class="card set-card"><div class="note">Connecte-toi pour retrouver tes prospects, tes appels et tes rendez-vous sur ton téléphone, ton ordinateur et partout ailleurs. Tout continue de marcher sans internet.</div>
+      <button class="btn primary block" style="margin-top:12px" data-act="authopen">Me connecter ou créer mon compte</button></div>`;
+    const me = st.me && st.me.user ? st.me.user : st.session.user, cls = status();
+    return `<h2>Compte</h2>
+      <div class="card set-card">
+        <div class="acct-head"><div class="avatar">${esc((st.session.user.email || '?')[0].toUpperCase())}</div><div><b>${esc(st.session.user.email)}</b>
+          <small>${st.session.user.role === 'admin' ? 'Administrateur · ' : ''}${me.emailVerified ? 'adresse confirmée' : 'adresse pas encore confirmée'}</small></div></div>
+        <button class="sync-line ${cls}" data-act="syncnow"><i></i><span>${esc(statusText())}</span><small>Synchroniser</small></button>
+        ${me.emailVerified || !st.mailOn ? '' : row('mail', 'Confirmer mon adresse e-mail', 'Reçois un code à 6 chiffres', 'verifysend')}
+        ${row('lock', 'Changer le mot de passe', st.mailOn ? '' : 'Possible sans l\'ancien sur cet appareil connecté', 'changepass')}
+        ${row('logout', 'Me déconnecter de cet appareil', '', 'authlogout')}
       </div>`;
   }
+  function privacy() {
+    if (!api() || !st.session) return '';
+    const me = st.me && st.me.user ? st.me.user : {};
+    return `<h2>Confidentialité et sécurité</h2>
+      <div class="card set-card">
+        ${row('devices', 'Appareils connectés', 'Voir et déconnecter un appareil', 'devices')}
+        ${st.mailOn && me.emailVerified ? `<label class="set-row toggle">${IC('shield')}<span><b>Code par e-mail sur un nouvel appareil</b><small>Connexion en deux étapes</small></span><input type="checkbox" id="twoStep" ${me.twoStep ? 'checked' : ''}></label>` : `<div class="set-row static">${IC('shield')}<span><b>Connexion en deux étapes</b><small>Disponible quand l'envoi d'e-mails sera activé et ton adresse confirmée</small></span></div>`}
+        ${row('download', 'Télécharger toutes mes données', 'Sauvegarde complète (.json)', 'backup')}
+        ${row('trash', 'Supprimer mon compte', 'Les données de cet appareil sont gardées', 'delaccount', 'danger')}
+        <div class="note" style="padding:10px 4px 2px">Tes données sont rangées sur ton compte, séparées de celles des autres comptes. Le mot de passe n'est jamais stocké en clair.</div>
+      </div>`;
+  }
+  function bindSettings() {
+    const t = document.getElementById('twoStep');
+    if (t) t.onchange = async () => { try { await call('/api/settings', { twoStep: t.checked }); if (st.me) st.me.user.twoStep = t.checked; toast(t.checked ? 'Connexion en deux étapes activée' : 'Connexion en deux étapes désactivée'); } catch (e) { t.checked = !t.checked; toast(e.message); } };
+  }
   function refreshUi() {
-    const h = document.querySelector('.h-sync'); if (h) h.outerHTML = homeLine();
+    const g = document.getElementById('gearDot'); if (g) g.className = 'gear-dot ' + status();
     const a = document.activeElement;
-    if (typeof S !== 'undefined' && S.tab === 'data' && !sheetOpen() && !(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) {
+    if (typeof S !== 'undefined' && S.tab === 'settings' && !sheetOpen() && !(a && /INPUT|SELECT|TEXTAREA/.test(a.tagName))) {
       const y = window.scrollY; render(); window.scrollTo(0, y);
     }
   }
 
   /* ---------- Déclencheurs ---------- */
-  let soon = null;
+  let soon = null, bound = false;
   function schedule() { clearTimeout(soon); soon = setTimeout(() => syncNow(false), 2500); }
-  function start() {
-    countPending().then(refreshUi);
-    if (!st.session) return;
-    syncNow(false);
+  function bindTriggers() {
+    if (bound) return; bound = true;
     window.addEventListener('online', () => syncNow(false));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(false); });
     st.timer = setInterval(() => { if (document.visibilityState === 'visible') syncNow(false); }, 60000);
+  }
+  function start() {
+    countPending().then(refreshUi);
+    if (!st.session) { openInfo(); return; }
+    bindTriggers(); syncNow(false); loadMe().then(refreshUi);
   }
   const actions = {
     authopen: () => openLogin(),
     authlogin: () => openLogin('login'),
     authsignup: () => openLogin('signup'),
+    authforgot: forgot,
     authlogout: logout,
+    changepass: changePass,
+    verifysend: verifySend,
+    devices: devicesSheet,
+    async devout(t) { try { await call('/api/sessions/revoke', { id: t.dataset.id }); toast('Appareil déconnecté'); devicesSheet(); } catch (e) { toast(e.message); } },
+    async devothers() { if (!confirm('Déconnecter tous tes autres appareils ? Il faudra t\'y reconnecter.')) return; try { await call('/api/sessions/revoke', { others: true }); toast('Autres appareils déconnectés'); devicesSheet(); } catch (e) { toast(e.message); } },
+    delaccount: deleteAccount,
     syncnow: () => st.session ? syncNow(true) : openLogin(),
     async syncsend() { await exportBackup(); await linkTo(true); },
     async syncreplace() {
@@ -303,7 +453,7 @@
   };
 
   window.NPSync = {
-    tracked, entry, start, schedule, card, homeLine, actions,
+    tracked, entry, start, schedule, card, privacy, bindSettings, homeLine, status, actions,
     get signedIn() { return !!st.session; },
     _state: st, syncNow
   };
