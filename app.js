@@ -749,10 +749,10 @@ function openProspect(id) {
   const p = byId(id); if (!p) return;
   setTimeout(() => { S.openId = id; saveView(); if (window.NPGlobe) NPGlobe.focus(Object.assign(zoneOf(p), { route: routeUrl(p.maps, p) || mapsUrl(p.maps, p) })); }, 0);
   const calls = callsOf(id);
-  const info = [['Site web', p.website], ['Priorité', p.priority], ['Problème', p.problem], ['Service', p.service], ['Objectif', p.goal], ['E-mail', p.email]].filter(x => x[1]);
+  const info = [['Sous-catégorie', p.category], ['WhatsApp confirmé', p.whatsapp ? fmtPhone(p.whatsapp) : ''], ['Site web', p.website], ['Priorité', p.priority], ['Problème', p.problem], ['Service', p.service], ['Objectif', p.goal], ['E-mail', p.email]].filter(x => x[1]);
   openSheet(`
     <div style="display:flex;gap:12px;align-items:center"><div class="num" style="min-width:48px;height:48px;font-size:17px">${p.num}</div>
-      <div style="flex:1;min-width:0"><div class="sh-title">${esc(p.name)}</div><div class="sh-sub">${esc(p.domain)}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
+      <div style="flex:1;min-width:0"><div class="sh-title">${esc(p.name)}</div><div class="sh-sub">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
     <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}${p.rdvPlace && p.nextType === 'rdv' ? `<span class="note">· ${esc(p.rdvPlace)}</span>` : ''}</div>
     ${(p.phones || []).map(n => `<div class="phone-line"><b>${fmtPhone(n)}</b><div class="acts">
       <a class="a-call" href="${telHref(n)}" data-calling="${p.id}" data-phone="${esc(n)}" aria-label="Appeler">📞</a>
@@ -934,8 +934,8 @@ function openDomainSheet() {
 /* ---------- Import ---------- */
 const TEMPLATE_CSV = '\uFEFF' + [
   'numero;nom;domaine;sous_categorie;telephone;whatsapp_confirme;ville;site_web;priorite;probleme;service;message;objectif;notes;email;lien_maps',
-  '1;Agence Exemple Immo;Immobilier;01 97 00 00 00 / 01 66 00 00 00;Cotonou (Fidjrossè);aucun;A;Pas de site sur la fiche Google;Site vitrine + bouton WhatsApp;Bonjour, je suis Kevin de Numérika Market…;Obtenir un rendez-vous;Appeler le matin;contact@exemple.bj;',
-  '2;Salle Exemple;Salles d\'événements;+229 01 51 00 00 00;Calavi;exemple.com (lent);B;Site lent sur mobile;Refonte;;;;;'
+  '1;Agence Exemple Immo;Immobilier;Agence immobilière;01 97 00 00 00 / 01 66 00 00 00;;Cotonou (Fidjrossè);aucun;A;Pas de site sur la fiche Google;Site vitrine + bouton WhatsApp;Bonjour, je suis Kevin de Numérika Market…;Obtenir un rendez-vous;Appeler le matin;contact@exemple.bj;',
+  '2;Salle Exemple;Salles d\'événements;Location de salle;+229 01 51 00 00 00;;Calavi;exemple.com (lent);B;Site lent sur mobile;Refonte;;;;;'
 ].join('\r\n') + '\r\n';
 const HEADER_MAP = {
   numero: 'num', n: 'num', no: 'num', num: 'num', fiche: 'num',
