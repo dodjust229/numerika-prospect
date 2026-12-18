@@ -118,3 +118,12 @@ Demande de Kevin : sa liste « V13 » (appelée v16), sans assistant IA.
 - Carte « Prochain prospect » : bouton « Appeler » qui ouvre le téléphone avec le numéro (+229), puis « Noter le résultat ». Aucun résultat deviné automatiquement.
 - Tests : 16 tests jsdom (19 → 18 → 17, rappel plus tard puis échu, 5 paliers, historique, conversion des anciens objectifs) + 13 tests de l'étape 1 toujours bons.
 - Non testé : vrai téléphone.
+
+## v16, étape 3 + correctif mise à jour (18/12/2026) — cache `numerika-prospect-v19`
+- Mot de passe oublié sans e-mail : formulaire direct e-mail + code de déblocage + nouveau mot de passe (serveur : /api/password/reset accepte e-mail + code). Phrases d'explication retirées.
+- Mises à jour forcées : fichiers chargés avec ?v=19, le service worker revérifie chaque fichier auprès du serveur (plus de vieux fichier gardé par le navigateur), recharge automatique quand une nouvelle version prend la main (si aucune fenêtre n'est ouverte), vérification à chaque retour dans l'app.
+- Scoring (ancien onglet Stats) : prospects traités, appels réalisés, contacts établis, prospects qualifiés, rendez-vous, clients convertis, chiffre d'affaires, commission 40 %, part Numérika Market 60 %, encaissé, reste à encaisser. Chiffres tirés du journal et des ventes enregistrées, jamais inventés.
+- Catalogue des prestations (Réglages) : 8 prestations de départ (sites vitrine/pro/institutionnel/e-commerce, maintenance, pub Facebook, motion design, création graphique), prix « à définir » tant qu'il n'est pas saisi ; nom, description, tarif, catégorie, disponibilité modifiables. Meta `catalog`, synchronisée.
+- Fiche client sur chaque prospect : responsable, WhatsApp, secteur, adresse, état commercial, prestations proposées / souhaitées, notes ; ventes (prestation, montant total, déjà encaissé, date). Calcul automatique 40 / 60 sur le montant total, encaissé, reste. Opportunité possible sans vente. Données stockées sur la fiche (synchronisées avec elle).
+- Tests : 13 (étape 1) + 16 (étape 2) + 13 (étape 3 : fiche, vente 250 000 → 100 000 / 150 000, scoring, catalogue) ; flux code de déblocage testé sur serveur local (mauvais code refusé, code à usage unique, ancien mot de passe refusé).
+- Reste : comptes commerciaux et vue admin (scoring équipe séparé du personnel), navigation pays → région, e-mails Brevo (clé à poser par Kevin).

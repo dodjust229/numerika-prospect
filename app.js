@@ -110,6 +110,7 @@ async function loadAll() {
   S.lastBackup = m.lastBackup || null;
   if (m.dailyGoal) S.dailyGoal = snapGoal(m.dailyGoal);
   S.goalHist = m.goalHist || {};
+  S.catalog = Array.isArray(m.catalog) ? m.catalog : null;
   S.bossPhone = m.bossPhone || '';
   if (m.listFilters) LIST_KEYS.forEach(k => { if (m.listFilters[k] !== undefined) S[k] = m.listFilters[k]; });
   // Prénom : un téléphone qui avait déjà des données (avant ce champ) est celui de Kevin ; un téléphone neuf reste sans prénom.
@@ -631,7 +632,7 @@ function statRange() {
 }
 // Indicateurs calculés depuis le journal réel. « Appels » compte des appels ; les autres comptent des prospects distincts.
 const STAT_DEFS = [
-  ['calls', 'Appels', null], ['reached', 'Prospects joints', null], ['noanswer', 'Sans réponse', ['pasrepondu']],
+  ['treated', 'Prospects traités', null], ['calls', 'Appels réalisés', null], ['reached', 'Contacts établis', null], ['qual', 'Prospects qualifiés', ['interesse', 'grille', 'rdv', 'client', 'paye']], ['noanswer', 'Sans réponse', ['pasrepondu']],
   ['hot', 'Intéressés', ['interesse', 'grille']], ['refused', 'Refusés', ['pasinteresse', 'equipe']], ['rdv', 'Rendez-vous', ['rdv']],
   ['client', 'Clients convertis', ['client']], ['paid', 'Clients payés', ['paye']]];
 function periodStats(r) {
@@ -639,6 +640,7 @@ function periodStats(r) {
   const ids = f => [...new Set(cs.filter(f).map(c => c.prospectId))];
   const out = { calls: cs.length, lists: {} };
   out.lists.calls = ids(() => true);
+  out.lists.treated = out.lists.calls;
   out.lists.reached = ids(c => !['pasrepondu', 'invalide'].includes(c.outcome));
   // Un statut changé à la main compte aussi dans la période (ex. client marqué payé sans appel).
   const man = S.calls.filter(c => c.outcome === 'statut' && c.at.slice(0, 10) >= r.from && c.at.slice(0, 10) <= r.to);
@@ -651,7 +653,7 @@ function rangeLabel(r) {
   return r.from === r.to ? d(r.from) : `du ${d(r.from)} au ${d(r.to)}`;
 }
 function viewStats() {
-  if (!S.prospects.length) return '<div class="empty">Les statistiques apparaîtront après tes premiers appels.</div>';
+  if (!S.prospects.length) return '<div class="empty">Ton scoring apparaîtra après tes premiers appels.</div>';
   const total = S.prospects.length;
   const r = statRange(), st = periodStats(r);
   const days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return dayKey(d); });
@@ -662,9 +664,11 @@ function viewStats() {
   const doms = [...new Set(S.prospects.map(p => p.domain))];
   return `<div class="chips">${[['1', "Aujourd'hui"], ['7', '7 jours'], ['30', '30 jours'], ['custom', 'Période…']].map(([k, l]) => `<button class="chip sm ${S.statPeriod === k ? 'on' : ''}" data-sp="${k}">${l}</button>`).join('')}</div>
     ${S.statPeriod === 'custom' ? `<div class="grid2" style="margin-bottom:10px"><label class="fsel"><span>Du</span><input type="date" id="spFrom" value="${r.from}"></label><label class="fsel"><span>Au</span><input type="date" id="spTo" value="${r.to}"></label></div>` : ''}
-    <div class="card hero"><div class="sub">Résultats ${rangeLabel(r)} · touche un chiffre pour voir la liste</div>
+    <div class="set-title"><h1>Scoring</h1></div>
+    <div class="card hero"><div class="sub">Mes résultats ${rangeLabel(r)} · touche un chiffre pour voir la liste</div>
       <div class="kpis kpis4">${STAT_DEFS.map(([k, l]) => `<button class="kpi kbtn" data-stat="${k}"><b>${k === 'calls' ? st.calls : st.lists[k].length}</b><small>${l}</small></button>`).join('')}</div>
-      <div class="note" style="margin-top:8px">Appels = nombre d'appels ; les autres chiffres = nombre de prospects.</div></div>
+      <div class="note" style="margin-top:8px">Appels réalisés = nombre d'appels ; les autres chiffres = nombre de prospects.</div></div>
+    ${scoringMoney(r)}
     <div class="grid2" style="margin-top:12px">
       <button class="btn teal" data-act="report" data-days="1">Rapport du jour</button>
       <button class="btn teal" data-act="report" data-days="7">Rapport 7 jours</button>
@@ -714,6 +718,7 @@ function viewSettings() {
       <div class="set-block"><div class="set-lbl">${I('palette')}<b>Thème</b></div>${seg('settheme', th, [['dark', 'Sombre', 'moon'], ['light', 'Clair', 'sun'], ['auto', 'Auto', '']])}</div>
       <div class="set-block"><div class="set-lbl">${I('lang')}<b>Langue</b></div><div data-notr>${seg('setlang', lg, [['fr', 'Français', ''], ['en', 'English', '']])}</div></div>
     </div>
+    ${catalogCard()}
     ${window.NPSync ? NPSync.privacy() : ''}
     <h2>Mon profil</h2>
     <div class="card sec-actions">
@@ -721,7 +726,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Numérika Prospect · v12</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Numérika Prospect · v16</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -804,6 +809,9 @@ $('#btnSet').onclick = () => { S.tab = S.tab === 'settings' ? 'home' : 'settings
 
 const actions = {
   ...(window.NPSync ? NPSync.actions : {}),
+  clientedit(t) { openClientEdit(t.dataset.id); },
+  saleedit(t) { openSaleEdit(t.dataset.id, t.dataset.sale); },
+  modedit(t) { openModEdit(t.dataset.id); },
   geo: () => useGeo(true),
   import: () => { const fi = $('#fileInput'); fi.value = ''; fi.click(); },
   template: () => download('modele-import-prospects.csv', TEMPLATE_CSV, 'text/csv;charset=utf-8'),
@@ -924,6 +932,7 @@ function openProspect(id) {
     <div class="grid2" style="margin-top:8px">
       <button class="btn" id="btnVcf1">👤 Ajouter aux contacts</button>
       <button class="btn" id="btnEdit">✎ Modifier</button></div>
+    ${clientCard(p)}
     ${p.notes ? `<div class="card" style="margin-top:12px;padding:12px"><div class="note" style="font-weight:700;margin-bottom:4px">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(p.notes)}</div></div>` : ''}
     ${info.length ? `<dl class="kv">${info.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${p.intro ? `<details class="more"><summary>Message d'introduction prévu</summary><div style="margin-top:8px;font-size:14px;white-space:pre-wrap">${esc(p.intro)}</div></details>` : ''}
@@ -1292,6 +1301,144 @@ async function wipeAll() {
   S.prospects = []; S.calls = []; S.seq = 0; render(); toast('Tout est effacé');
 }
 
+/* ---------- v16 étape 3 : catalogue, fiches clients, ventes et commissions ---------- */
+// Règle validée : commission commerciale = 40 % du MONTANT TOTAL de la vente, part Numérika Market = 60 %.
+// Calculée sur la vente totale, quel que soit le calendrier de paiement du client.
+const RATE_SELLER = 0.40, RATE_HOUSE = 0.60;
+const DEFAULT_CATALOG = [
+  ['Site vitrine', 'Sites web'], ['Site professionnel', 'Sites web'], ['Site institutionnel', 'Sites web'], ['Site e-commerce', 'Sites web'],
+  ['Maintenance de site', 'Maintenance'], ['Publicité Facebook', 'Publicité'], ['Motion design publicitaire', 'Vidéo'], ['Création graphique', 'Design']
+].map(([name, cat], i) => ({ id: 'm' + (i + 1), name, cat, desc: '', price: null, avail: true }));
+const catalog = () => (Array.isArray(S.catalog) && S.catalog.length ? S.catalog : DEFAULT_CATALOG);
+const modById = id => catalog().find(m => m.id === id);
+const money = n => (Math.round(+n || 0)).toLocaleString(NPPrefs.loc()).replace(/\u202f|\u00a0/g, ' ') + ' FCFA';
+const toInt = v => Math.max(0, Math.round(+String(v ?? '').replace(/[^\d]/g, '') || 0));
+const saleSplit = s => { const a = +s.amount || 0, paid = Math.min(a, +s.paid || 0); return { amount: a, seller: a * RATE_SELLER, house: a * RATE_HOUSE, paid, due: a - paid }; };
+const CLIENT_STATES = { opportunite: 'Opportunité', negociation: 'En négociation', gagne: 'Vente conclue', perdu: 'Perdue' };
+async function saveP(p) { p.updatedAt = localISO(new Date()); await put('prospects', p); }
+
+function clientCard(p) {
+  const c = p.client, sales = p.sales || [];
+  if (!c && !sales.length) return `<button class="btn block" style="margin-top:8px" data-act="clientedit" data-id="${p.id}">🗂 Créer la fiche client</button>`;
+  const tot = sales.reduce((a, s) => { const x = saleSplit(s); a.amount += x.amount; a.seller += x.seller; a.house += x.house; a.paid += x.paid; a.due += x.due; return a; }, { amount: 0, seller: 0, house: 0, paid: 0, due: 0 });
+  const names = ids => (ids || []).map(id => modById(id)).filter(Boolean).map(m => `<span class="tag">${esc(m.name)}</span>`).join(' ') || '<span class="note">—</span>';
+  const rows = [['Responsable', c && c.resp], ['WhatsApp', c && c.whatsapp ? fmtPhone(c.whatsapp) : ''], ['Secteur', c && c.sector], ['Adresse', c && c.address]].filter(x => x[1]);
+  return `<div class="card cl-card">
+    <div class="cl-head"><b>Fiche client</b>${c && c.state ? `<span class="tag">${esc(CLIENT_STATES[c.state] || '')}</span>` : ''}</div>
+    ${rows.length ? `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
+    <div class="cl-l">Prestations proposées</div><div>${names(c && c.offered)}</div>
+    <div class="cl-l">Prestations souhaitées</div><div>${names(c && c.wanted)}</div>
+    ${c && c.notes ? `<div class="cl-l">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(c.notes)}</div>` : ''}
+    <div class="cl-l">Ventes</div>
+    ${sales.length ? sales.map(s => { const x = saleSplit(s); return `<button class="sale-row" data-act="saleedit" data-id="${p.id}" data-sale="${s.id}">
+        <span><b>${esc(s.label)}</b><small>${fmtWhen(s.at, false)} · encaissé ${money(x.paid)}</small></span><b>${money(x.amount)}</b></button>`; }).join('') +
+      `<div class="split">
+        <div><small>Total vendu</small><b>${money(tot.amount)}</b></div>
+        <div><small>Commission (40 %)</small><b class="c-sel">${money(tot.seller)}</b></div>
+        <div><small>Numérika Market (60 %)</small><b>${money(tot.house)}</b></div>
+        <div><small>Encaissé</small><b>${money(tot.paid)}</b></div>
+        <div><small>Reste à encaisser</small><b class="${tot.due ? 'c-due' : ''}">${money(tot.due)}</b></div></div>`
+      : '<div class="note">Aucune vente enregistrée. Une opportunité peut rester ouverte sans vente.</div>'}
+    <div class="grid2" style="margin-top:10px"><button class="btn" data-act="clientedit" data-id="${p.id}">✎ Fiche client</button><button class="btn primary" data-act="saleedit" data-id="${p.id}">＋ Vente</button></div>
+  </div>`;
+}
+function openClientEdit(id) {
+  const p = byId(id); if (!p) return;
+  const c = p.client || { resp: '', whatsapp: p.whatsapp || '', sector: p.domain || '', address: p.city || '', offered: [], wanted: [], state: 'opportunite', notes: '' };
+  const box = (name, sel) => catalog().map(m => `<label class="chk"><input type="checkbox" name="${name}" value="${m.id}" ${(sel || []).includes(m.id) ? 'checked' : ''}><span>${esc(m.name)}</span></label>`).join('');
+  openSheet(`<div class="sh-title">Fiche client</div><div class="sh-sub">${esc(p.name)}</div>
+    <div class="field"><label for="clResp">Responsable</label><input id="clResp" value="${esc(c.resp)}" placeholder="Nom du décideur"></div>
+    <div class="field"><label for="clWa">WhatsApp</label><input id="clWa" type="tel" value="${c.whatsapp ? esc(fmtPhone(c.whatsapp)) : ''}"></div>
+    <div class="field"><label for="clSec">Secteur d'activité</label><input id="clSec" value="${esc(c.sector)}"></div>
+    <div class="field"><label for="clAdr">Adresse</label><input id="clAdr" value="${esc(c.address)}"></div>
+    <div class="field"><label for="clSt">État commercial</label><select id="clSt">${Object.entries(CLIENT_STATES).map(([k, l]) => `<option value="${k}" ${k === c.state ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="field"><label>Prestations proposées</label><div class="chk-grid">${box('off', c.offered)}</div></div>
+    <div class="field"><label>Prestations souhaitées</label><div class="chk-grid">${box('want', c.wanted)}</div></div>
+    <div class="field"><label for="clNotes">Notes</label><textarea id="clNotes" rows="3">${esc(c.notes)}</textarea></div>
+    <button class="btn primary block" id="clSave">Enregistrer la fiche</button>
+    <button class="btn ghost block" data-open="${p.id}">Revenir à la fiche</button>`);
+  $('#clSave').onclick = async () => {
+    const vals = n => [...document.querySelectorAll(`input[name="${n}"]:checked`)].map(i => i.value);
+    p.client = { resp: $('#clResp').value.trim(), whatsapp: $('#clWa').value.trim(), sector: $('#clSec').value.trim(), address: $('#clAdr').value.trim(),
+      state: $('#clSt').value, offered: vals('off'), wanted: vals('want'), notes: $('#clNotes').value.trim() };
+    await saveP(p); openProspect(p.id); render(); toast('Fiche client enregistrée ✓');
+  };
+}
+function openSaleEdit(id, saleId) {
+  const p = byId(id); if (!p) return;
+  const s = (p.sales || []).find(x => x.id === saleId) || { id: '', moduleId: '', label: '', amount: 0, paid: 0, at: localISO(new Date()).slice(0, 10) };
+  const mods = catalog().filter(m => m.avail !== false || m.id === s.moduleId);
+  openSheet(`<div class="sh-title">${s.id ? 'Vente' : 'Enregistrer une vente'}</div><div class="sh-sub">${esc(p.name)}</div>
+    <div class="field"><label for="slMod">Prestation du catalogue</label><select id="slMod"><option value="">Autre (saisie libre)</option>${mods.map(m => `<option value="${m.id}" ${m.id === s.moduleId ? 'selected' : ''}>${esc(m.name)}${m.price ? ' · ' + money(m.price) : ''}</option>`).join('')}</select></div>
+    <div class="field"><label for="slLbl">Intitulé</label><input id="slLbl" value="${esc(s.label)}" placeholder="Ex. Site vitrine 5 pages"></div>
+    <div class="grid2"><div class="field"><label for="slAmt">Montant total vendu (FCFA)</label><input id="slAmt" inputmode="numeric" value="${s.amount || ''}"></div>
+      <div class="field"><label for="slPaid">Déjà encaissé (FCFA)</label><input id="slPaid" inputmode="numeric" value="${s.paid || ''}"></div></div>
+    <div class="field"><label for="slAt">Date de la vente</label><input id="slAt" type="date" value="${esc(String(s.at).slice(0, 10))}"></div>
+    <div class="split" id="slSplit"></div>
+    <button class="btn primary block" id="slSave">Enregistrer la vente</button>
+    ${s.id ? '<button class="btn danger block" style="margin-top:8px" id="slDel">Supprimer cette vente</button>' : ''}
+    <button class="btn ghost block" data-open="${p.id}">Revenir à la fiche</button>`);
+  const upd = () => { const x = saleSplit({ amount: toInt($('#slAmt').value), paid: toInt($('#slPaid').value) });
+    $('#slSplit').innerHTML = `<div><small>Commission (40 %)</small><b class="c-sel">${money(x.seller)}</b></div><div><small>Numérika Market (60 %)</small><b>${money(x.house)}</b></div><div><small>Reste à encaisser</small><b>${money(x.due)}</b></div>`; };
+  $('#slMod').onchange = () => { const m = modById($('#slMod').value); if (m) { if (!$('#slLbl').value.trim()) $('#slLbl').value = m.name; if (m.price && !toInt($('#slAmt').value)) $('#slAmt').value = m.price; } upd(); };
+  ['#slAmt', '#slPaid'].forEach(k => $(k).oninput = upd); upd();
+  $('#slSave').onclick = async () => {
+    const amount = toInt($('#slAmt').value), paid = toInt($('#slPaid').value), label = $('#slLbl').value.trim() || (modById($('#slMod').value) || {}).name || '';
+    if (!label) return toast('Indique la prestation vendue');
+    if (!amount) return toast('Indique le montant total vendu');
+    if (paid > amount) return toast("L'encaissé ne peut pas dépasser le montant vendu");
+    const row = { id: s.id || uid(), moduleId: $('#slMod').value, label, amount, paid, at: $('#slAt').value || localISO(new Date()).slice(0, 10) };
+    p.sales = [...(p.sales || []).filter(x => x.id !== row.id), row].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    if (!p.client) p.client = { resp: '', whatsapp: p.whatsapp || '', sector: p.domain || '', address: p.city || '', offered: [], wanted: [], state: 'gagne', notes: '' };
+    else if (p.client.state !== 'gagne') p.client.state = 'gagne';
+    await saveP(p); openProspect(p.id); render(); toast(`Vente enregistrée · commission ${money(amount * RATE_SELLER)}`);
+  };
+  if ($('#slDel')) $('#slDel').onclick = async () => { if (!confirm('Supprimer cette vente ?')) return; p.sales = (p.sales || []).filter(x => x.id !== s.id); await saveP(p); openProspect(p.id); render(); toast('Vente supprimée'); };
+}
+function catalogCard() {
+  return `<h2>Catalogue des prestations</h2><div class="card set-card">
+    ${catalog().map(m => `<button class="set-row" data-act="modedit" data-id="${m.id}"><span><b>${esc(m.name)}</b><small>${esc(m.cat || '')} · ${m.price ? money(m.price) : 'prix à définir'}${m.avail === false ? ' · indisponible' : ''}</small></span>${NPPrefs.icon('arrow')}</button>`).join('')}
+    <button class="set-row" data-act="modedit" data-id=""><span><b>＋ Ajouter une prestation</b></span></button></div>`;
+}
+function openModEdit(id) {
+  const m = catalog().find(x => x.id === id) || { id: '', name: '', desc: '', price: null, cat: '', avail: true };
+  openSheet(`<div class="sh-title">${m.id ? 'Prestation' : 'Nouvelle prestation'}</div>
+    <div class="field"><label for="mdName">Nom</label><input id="mdName" value="${esc(m.name)}"></div>
+    <div class="field"><label for="mdCat">Catégorie</label><input id="mdCat" value="${esc(m.cat)}" placeholder="Sites web, Publicité…"></div>
+    <div class="field"><label for="mdPrice">Tarif (FCFA)</label><input id="mdPrice" inputmode="numeric" value="${m.price || ''}" placeholder="Laisser vide si à définir"></div>
+    <div class="field"><label for="mdDesc">Description</label><textarea id="mdDesc" rows="3">${esc(m.desc)}</textarea></div>
+    <label class="set-row toggle"><span><b>Disponible à la vente</b></span><input type="checkbox" id="mdAv" ${m.avail !== false ? 'checked' : ''}></label>
+    <button class="btn primary block" id="mdSave">Enregistrer</button>
+    ${m.id ? '<button class="btn danger block" style="margin-top:8px" id="mdDel">Retirer du catalogue</button>' : ''}
+    <button class="btn ghost block" data-close>Annuler</button>`);
+  const store = async list => { S.catalog = list; await saveMeta('catalog', list); closeSheet(); render(); };
+  $('#mdSave').onclick = async () => {
+    const name = $('#mdName').value.trim(); if (!name) return toast('Indique le nom de la prestation');
+    const row = { id: m.id || 'm' + uid(), name, cat: $('#mdCat').value.trim(), price: toInt($('#mdPrice').value) || null, desc: $('#mdDesc').value.trim(), avail: $('#mdAv').checked };
+    await store(m.id ? catalog().map(x => x.id === m.id ? row : x) : [...catalog(), row]); toast('Catalogue mis à jour ✓');
+  };
+  if ($('#mdDel')) $('#mdDel').onclick = async () => { if (!confirm(`Retirer « ${m.name} » du catalogue ? Les ventes déjà enregistrées restent.`)) return; await store(catalog().filter(x => x.id !== m.id)); toast('Prestation retirée'); };
+}
+// Scoring : chiffres réels de la période (appels du journal, ventes enregistrées sur les fiches).
+function salesIn(r) {
+  const out = [];
+  S.prospects.forEach(p => (p.sales || []).forEach(s => { const d = String(s.at).slice(0, 10); if (d >= r.from && d <= r.to) out.push(Object.assign({ p }, s)); }));
+  return out;
+}
+function scoringMoney(r) {
+  const ss = salesIn(r), t = ss.reduce((a, s) => { const x = saleSplit(s); a.amount += x.amount; a.seller += x.seller; a.house += x.house; a.paid += x.paid; a.due += x.due; return a; }, { amount: 0, seller: 0, house: 0, paid: 0, due: 0 });
+  return `<h2>Ventes et commissions<span class="count">${ss.length}</span></h2>
+    <div class="card"><div class="split big">
+      <div><small>Chiffre d'affaires</small><b>${money(t.amount)}</b></div>
+      <div><small>Ma commission (40 %)</small><b class="c-sel">${money(t.seller)}</b></div>
+      <div><small>Part Numérika Market (60 %)</small><b>${money(t.house)}</b></div>
+      <div><small>Encaissé</small><b>${money(t.paid)}</b></div>
+      <div><small>Reste à encaisser</small><b class="${t.due ? 'c-due' : ''}">${money(t.due)}</b></div></div>
+    ${ss.length ? `<div style="margin-top:10px">${ss.map(s => `<button class="sale-row" data-open="${s.p.id}"><span><b>${esc(s.label)}</b><small>${esc(s.p.name)} · ${fmtWhen(s.at, false)}</small></span><b>${money(s.amount)}</b></button>`).join('')}</div>`
+      : `<div class="note" style="margin-top:8px">Aucune vente enregistrée ${rangeLabel(r).startsWith('du') ? rangeLabel(r) : 'le ' + rangeLabel(r)}. Une vente s'enregistre depuis la fiche du prospect, rubrique Fiche client.</div>`}
+    <div class="note" style="margin-top:8px">La commission est calculée sur le montant total vendu, même si le client paie en plusieurs fois.</div></div>`;
+}
+
 /* ---------- Démarrage ---------- */
 (async function init() {
   if (window.NPGlobe) { NPGlobe.onPin(selection => Array.isArray(selection) ? openGlobeGroup(selection) : openProspect(selection)); if (geoOn()) useGeo(false); }
@@ -1316,6 +1463,11 @@ async function wipeAll() {
     if (pc && byId(pc.id) && Date.now() - pc.t > 3000 && Date.now() - pc.t < 2 * 36e5) openLog(pc.id, 'sortant', pc.phone);
     else if (last.open && byId(last.open)) openProspect(last.open);
   }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // Une nouvelle version prend la main : on recharge une fois pour l'afficher tout de suite.
+    let reloaded = false; const hadCtrl = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded && $('#sheet').classList.contains('hidden')) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); }); }).catch(() => {});
+  }
   if (window.NPSync) NPSync.start();
 })();

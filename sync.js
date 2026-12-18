@@ -325,7 +325,7 @@
     await loadMe();
     const needCurrent = st.mailOn;
     openSheet(`<div class="sh-title">Changer le mot de passe</div>
-      <div class="sh-sub">${needCurrent ? 'Tes autres appareils seront déconnectés : reconnecte-les avec le nouveau mot de passe.' : "La récupération par e-mail n'est pas encore activée : comme cet appareil est déjà connecté, l'ancien mot de passe n'est pas obligatoire. Tes autres appareils seront déconnectés."}</div>
+      <div class="sh-sub">${needCurrent ? 'Tes autres appareils seront déconnectés : reconnecte-les avec le nouveau mot de passe.' : 'Tes autres appareils seront déconnectés.'}</div>
       <form id="authForm" autocomplete="on"><input type="email" autocomplete="username" value="${esc(st.session.user.email)}" hidden>
         ${passField('aCur', 'Mot de passe actuel' + (needCurrent ? '' : ' (facultatif)'), 'current-password').replace(' required>', needCurrent ? ' required>' : '>')}
         ${passField('aPass', 'Nouveau mot de passe (8 caractères minimum)', 'new-password', 'minlength="8"')}

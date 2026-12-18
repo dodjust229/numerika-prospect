@@ -436,3 +436,22 @@ body.intro-on #app{opacity:0;pointer-events:none}
 .q-call{flex:1 1 200px;display:flex;align-items:center;justify-content:center;gap:9px;padding:15px 16px;border-radius:15px;text-decoration:none;font-weight:800;font-size:16px;color:var(--on-acc);background:linear-gradient(100deg,#8ff5c8,#38d9a0);box-shadow:0 12px 28px -12px rgba(56,217,160,.7)}
 .q-call .ic{width:20px;height:20px}
 .q-note{flex:1 1 140px;padding:15px 16px;border-radius:15px;font:inherit;font-weight:700;font-size:15px;color:var(--text);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);cursor:pointer}
+
+/* ---------- v16 étape 3 : fiche client, ventes, commissions ---------- */
+.cl-card{margin-top:12px;padding:14px;border:1px solid rgba(139,123,255,.28);background:linear-gradient(160deg,rgba(40,34,92,.45),rgba(8,16,34,.7))}
+.cl-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}.cl-head b{font-size:16px}
+.cl-l{font-size:11.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);font-weight:700;margin:12px 0 6px}
+.sale-row{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;margin-top:6px;border-radius:12px;font:inherit;color:var(--text);text-align:left;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);cursor:pointer}
+.sale-row span{display:flex;flex-direction:column;min-width:0}.sale-row small{color:var(--muted);font-size:12px;margin-top:2px}
+.split{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+.split>div{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07)}
+.split small{display:block;font-size:11.5px;color:var(--muted)}.split b{display:block;font-size:15px;margin-top:3px}
+.split.big b{font-size:17px}.split>div:first-child{grid-column:1/-1}
+.c-sel{color:#8ff5c8}.c-due{color:#ffb86b}
+.chk-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.chk{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);font-size:13.5px;cursor:pointer}
+.chk input{width:18px;height:18px;accent-color:var(--gold)}
+.set-row small{display:block;font-size:12px;color:var(--muted);font-weight:500;margin-top:2px}
+html.theme-light body:not(.is-home) .split>div,html.theme-light body:not(.is-home) .sale-row,html.theme-light body:not(.is-home) .chk{background:rgba(10,30,60,.04);border-color:rgba(10,30,60,.1)}
+html.theme-light body:not(.is-home) .cl-card{background:linear-gradient(160deg,rgba(139,123,255,.08),rgba(56,217,245,.05))}
+html.theme-light body:not(.is-home) .c-sel{color:#0f9b6c}html.theme-light body:not(.is-home) .c-due{color:#c46a00}

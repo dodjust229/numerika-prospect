@@ -99,6 +99,20 @@ window.NP_EN = {
   'Rappel à faire': 'Callback due', 'Prochain prospect': 'Next prospect', 'Noter le résultat': 'Log the result', '✍ Noter le résultat': '✍ Log the result',
   "File d'appels": 'Call queue', "Rappels plus tard aujourd'hui": 'Callbacks later today',
   'File vide : tous tes prospects ont été traités. Les rappels reviendront ici à leur heure.': 'Queue empty: every prospect has been handled. Callbacks will come back here on time.',
+  // v16 étape 3 : scoring, catalogue, fiches clients
+  'Scoring': 'Scoring', 'Prospects traités': 'Prospects handled', 'Appels réalisés': 'Calls made', 'Contacts établis': 'Contacts reached', 'Prospects qualifiés': 'Qualified prospects',
+  'Ventes et commissions': 'Sales and commissions', "Chiffre d'affaires": 'Revenue', 'Ma commission (40 %)': 'My commission (40%)', 'Commission (40 %)': 'Commission (40%)',
+  'Part Numérika Market (60 %)': 'Numérika Market share (60%)', 'Numérika Market (60 %)': 'Numérika Market (60%)', 'Encaissé': 'Collected', 'Reste à encaisser': 'Still to collect', 'Total vendu': 'Total sold',
+  'Fiche client': 'Client file', '🗂 Créer la fiche client': '🗂 Create client file', '✎ Fiche client': '✎ Client file', '＋ Vente': '＋ Sale', 'Ventes': 'Sales',
+  'Prestations proposées': 'Services offered', 'Prestations souhaitées': 'Services wanted', 'Responsable': 'Contact person', "Secteur d'activité": 'Business sector', 'Adresse': 'Address',
+  'État commercial': 'Sales stage', 'Opportunité': 'Opportunity', 'En négociation': 'Negotiating', 'Vente conclue': 'Deal closed', 'Perdue': 'Lost',
+  'Enregistrer une vente': 'Record a sale', 'Vente': 'Sale', 'Prestation du catalogue': 'Catalogue service', 'Autre (saisie libre)': 'Other (free text)', 'Intitulé': 'Label',
+  'Montant total vendu (FCFA)': 'Total amount sold (FCFA)', 'Déjà encaissé (FCFA)': 'Already collected (FCFA)', 'Date de la vente': 'Sale date', 'Enregistrer la vente': 'Save sale',
+  'Supprimer cette vente': 'Delete this sale', 'Revenir à la fiche': 'Back to the file', 'Enregistrer la fiche': 'Save file',
+  'Catalogue des prestations': 'Service catalogue', '＋ Ajouter une prestation': '＋ Add a service', 'Prestation': 'Service', 'Nouvelle prestation': 'New service', 'Catégorie': 'Category',
+  'Tarif (FCFA)': 'Price (FCFA)', 'Description': 'Description', 'Disponible à la vente': 'Available for sale', 'Retirer du catalogue': 'Remove from catalogue',
+  'Aucune vente enregistrée. Une opportunité peut rester ouverte sans vente.': 'No sale recorded yet. An opportunity can stay open without a sale.',
+  'La commission est calculée sur le montant total vendu, même si le client paie en plusieurs fois.': 'The commission is based on the total amount sold, even if the client pays in instalments.',
 };
 window.NP_EN_RX = [
   ['(\\d+) rappels vous attendent, (.+)\\. On s\'y met \\?', '$1 callbacks are waiting for you, $2. Shall we?'],
