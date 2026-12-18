@@ -325,7 +325,7 @@ const ZONES = [
   ['porto novo', 'Porto-Novo', 6.49646, 2.60359, 'c'], ['seme', 'Sèmè-Podji', 6.42352, 2.58457, 'c'], ['parakou', 'Parakou', 9.33716, 2.63031, 'c']
 ];
 function zoneOf(p) {
-  if (p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)) && Math.abs(Number(p.lat)) <= 90 && Math.abs(Number(p.lon)) <= 180) {
+  if (p && p.lat !== null && p.lat !== undefined && p.lat !== '' && p.lon !== null && p.lon !== undefined && p.lon !== '' && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)) && Math.abs(Number(p.lat)) <= 90 && Math.abs(Number(p.lon)) <= 180) {
     return { label: p.name || p.id, lat: Number(p.lat), lon: Number(p.lon), exact: true, name: p.name, id: p.id };
   }
   const c = String((p && p.city) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
