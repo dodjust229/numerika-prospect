@@ -198,6 +198,8 @@ function render() {
   else if (S.tab === 'stats') v.innerHTML = viewStats();
   else v.innerHTML = viewData();
   bindView();
+  globePins();
+  navSync();
   v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter');
 }
 function prospectCard(p, extra = '') {
@@ -240,6 +242,7 @@ function viewHome() {
   const next = h.rdvs[0];
   const tile = (k, n, label, sub, tone = '') => `<button class="h-tile ${tone}" data-hw="${k}"><b>${n}</b><span>${label}</span><small>${sub}</small></button>`;
   return `<section class="home">
+    <div class="globe-stage" aria-hidden="true"><span>Glissez pour tourner le globe · touchez un repère</span></div>
     <div class="h-intro">
       <div class="h-date">${now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <h1 class="h-hello">${hello}</h1>
@@ -280,15 +283,42 @@ function homeOpen(k) {
   if (k === 'perf') { S.statPeriod = '7'; S.tab = 'stats'; render(); window.scrollTo(0, 0); }
 }
 
-function mapsUrl(v) { const m = String(v || '').match(/https?:\/\/[^\s;]+/); return m ? m[0] : ''; }
+// Lien Google Maps fiable : l'ancien format « maps/place/?q=place_id:… » n'est pas reconnu et peut ouvrir un autre lieu.
+// Format officiel : maps/search/?api=1&query=…&query_place_id=… (et maps/dir/ pour l'itinéraire).
+function placeId(v) { const m = String(v || '').match(/place_id:([A-Za-z0-9_-]+)/); return m ? m[1] : ''; }
+function mapsUrl(v, p) {
+  const pid = placeId(v), q = encodeURIComponent([p && p.name, p && zoneOf(p).label, 'Bénin'].filter(Boolean).join(', '));
+  if (pid) return `https://www.google.com/maps/search/?api=1&query=${q}&query_place_id=${pid}`;
+  const m = String(v || '').match(/https?:\/\/[^\s;]+/); return m ? m[0] : '';
+}
+function routeUrl(v, p) {
+  const pid = placeId(v); if (!pid) return '';
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([p.name, zoneOf(p).label, 'Bénin'].filter(Boolean).join(', '))}&destination_place_id=${pid}`;
+}
+// Zones vérifiées (coordonnées GeoNames). Un quartier inconnu retombe sur sa commune ; sans commune connue, pas de position.
+const ZONES = [
+  ['akpakpa', 'Akpakpa, Cotonou', 6.37204, 2.45319, 'q'], ['fidjross', 'Fidjrossè, Cotonou', 6.36106, 2.36781, 'q'], ['vedoko', 'Vêdoko, Cotonou', 6.37737, 2.38925, 'q'],
+  ['agblangandan', 'Agblangandan, Sèmè-Podji', 6.36604, 2.51217, 'q'], ['godom', 'Godomey, Abomey-Calavi', 6.38948, 2.34581, 'q'],
+  ['calavi', 'Abomey-Calavi', 6.44852, 2.35566, 'c'], ['cotonou', 'Cotonou', 6.36536, 2.41833, 'c'], ['porto-novo', 'Porto-Novo', 6.49646, 2.60359, 'c'],
+  ['porto novo', 'Porto-Novo', 6.49646, 2.60359, 'c'], ['seme', 'Sèmè-Podji', 6.42352, 2.58457, 'c'], ['parakou', 'Parakou', 9.33716, 2.63031, 'c']
+];
+function zoneOf(p) {
+  const c = String((p && p.city) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (!c) return { label: '', lat: null, lon: null, exact: false };
+  const hits = ZONES.map(z => [c.indexOf(z[0]), z]).filter(h => h[0] >= 0);
+  const q = hits.filter(h => h[1][4] === 'q').sort((a, b) => a[0] - b[0])[0];
+  const pick = q || hits.sort((a, b) => a[0] - b[0])[0];
+  if (!pick) return { label: p.city, lat: null, lon: null, exact: false };
+  const z = pick[1]; return { label: z[1], lat: z[2], lon: z[3], exact: z[4] === 'q', name: p.name };
+}
 function viewToday() {
   const now = new Date(), today = dayKey(now);
   const open = S.prospects.filter(p => !CLOSED.includes(p.status));
   const withNext = open.filter(p => p.nextAt);
-  const late = withNext.filter(p => new Date(p.nextAt) < now && p.nextType !== 'rdv').sort((a, b) => a.nextAt.localeCompare(b.nextAt));
-  const todayCb = withNext.filter(p => p.nextType !== 'rdv' && dayKey(new Date(p.nextAt)) === today && new Date(p.nextAt) >= now).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
-  const soon = withNext.filter(p => p.nextType !== 'rdv' && dayKey(new Date(p.nextAt)) > today).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
-  const rdvs = S.prospects.filter(p => p.nextType === 'rdv' && p.nextAt && new Date(p.nextAt) >= new Date(now - 6 * 36e5)).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
+  const lateAll = withNext.filter(p => new Date(p.nextAt) < now && p.nextType !== 'rdv').sort((a, b) => a.nextAt.localeCompare(b.nextAt));
+  const todayCbAll = withNext.filter(p => p.nextType !== 'rdv' && dayKey(new Date(p.nextAt)) === today && new Date(p.nextAt) >= now).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
+  const soonAll = withNext.filter(p => p.nextType !== 'rdv' && dayKey(new Date(p.nextAt)) > today).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
+  const rdvsAll = S.prospects.filter(p => p.nextType === 'rdv' && p.nextAt && new Date(p.nextAt) >= new Date(now - 6 * 36e5)).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
   const prio = { A: 0, B: 1, C: 2 };
   const fresh = S.prospects.filter(p => p.status === 'nouveau').sort((a, b) => (prio[a.priority] ?? 3) - (prio[b.priority] ?? 3) || a.num - b.num);
   const callsToday = S.calls.filter(c => c.at.slice(0, 10) === today && isCall(c)).length;
@@ -304,15 +334,16 @@ function viewToday() {
       </div></div>`;
   }
   // « À appeler aujourd'hui » : rappels dus d'abord, puis les nouveaux par priorité jusqu'à l'objectif du jour.
+  const allDoms = S.domains.filter(d => S.prospects.some(p => p.domain === d));
+  if (S.todayDomain !== 'Tous' && !allDoms.includes(S.todayDomain)) S.todayDomain = 'Tous';
   const inDom = p => S.todayDomain === 'Tous' || p.domain === S.todayDomain;
+  const late = lateAll.filter(inDom), todayCb = todayCbAll.filter(inDom), soon = soonAll.filter(inDom), rdvs = rdvsAll.filter(inDom);
   const due = [...late, ...todayCb];
   const freshDom = fresh.filter(inDom);
   const goal = S.dailyGoal || 20;
   const slots = Math.max(0, goal - callsToday - due.length);
   const todo = freshDom.slice(0, slots);
   const pct = Math.min(100, Math.round(callsToday / goal * 100));
-  const freshDoms = [...new Set(fresh.map(p => p.domain))];
-  if (S.todayDomain !== 'Tous' && !freshDoms.includes(S.todayDomain)) S.todayDomain = 'Tous';
   const noteBtn = p => `<button class="chip sm" data-log="${p.id}">✍ Noter</button>`;
   const sec = (title, arr, empty) => `<h2>${title}<span class="count">${arr.length}</span></h2>` +
     (arr.length ? `<div class="list">${arr.map(p => prospectCard(p)).join('')}</div>` : `<div class="empty">${empty}</div>`);
@@ -331,7 +362,7 @@ function viewToday() {
         <select id="todayGoal">${[10, 15, 20, 25, 30, 40, 50].map(n => `<option value="${n}" ${n === goal ? 'selected' : ''}>${n} appels</option>`).join('')}</select></div>
     </div>
     <h2>À appeler aujourd'hui<span class="count">${due.length + todo.length}</span></h2>
-    ${freshDoms.length > 1 ? `<div class="chips">${['Tous', ...freshDoms].map(d => `<button class="chip sm ${S.todayDomain === d ? 'on' : ''}" data-tdom="${esc(d)}">${esc(d)}${d === 'Tous' ? '' : ' · ' + fresh.filter(p => p.domain === d).length}</button>`).join('')}</div>` : ''}
+    ${allDoms.length > 1 ? `<div class="chips">${['Tous', ...allDoms].map(d => `<button class="chip sm ${S.todayDomain === d ? 'on' : ''}" data-tdom="${esc(d)}">${esc(d)}${d === 'Tous' ? '' : ' · ' + S.prospects.filter(p => p.domain === d).length}</button>`).join('')}</div>` : ''}
     ${due.length + todo.length ? `<div class="list">
       ${late.map(p => prospectCard(p, noteBtn(p))).join('')}
       ${todayCb.map(p => prospectCard(p, noteBtn(p))).join('')}
@@ -634,12 +665,49 @@ function sendReport(days) {
 }
 
 /* ---------- Feuilles (sheets) ---------- */
-function openSheet(html) { $('#sheetBody').innerHTML = html; const s = $('#sheet'); s.classList.remove('hidden'); s.setAttribute('aria-hidden', 'false'); $('.sheet-panel').scrollTop = 0; }
-function closeSheet() { const s = $('#sheet'); s.classList.add('hidden'); s.setAttribute('aria-hidden', 'true'); $('#sheetBody').innerHTML = ''; }
+function openSheet(html) { S.openId = null; if (!(history.state && history.state.sheet)) history.pushState({ tab: S.tab, sheet: true }, '', '#' + S.tab); $('#sheetBody').innerHTML = html; const s = $('#sheet'); s.classList.remove('hidden'); s.setAttribute('aria-hidden', 'false'); $('.sheet-panel').scrollTop = 0; }
+/* ---------- Globe : repères par zone ---------- */
+function globePins() {
+  if (!window.NPGlobe) return;
+  const m = {};
+  S.prospects.forEach(p => { const z = zoneOf(p); if (z.lat == null) return; (m[z.label] = m[z.label] || { label: z.label, lat: z.lat, lon: z.lon, n: 0 }).n++; });
+  NPGlobe.setPins(Object.values(m));
+}
+function openZone(label) {
+  const ps = S.prospects.filter(p => zoneOf(p).label === label).sort((a, b) => a.name.localeCompare(b.name));
+  const z = ps.length ? zoneOf(ps[0]) : null;
+  openSheet(`<div class="sh-title">${esc(label)} · ${ps.length}</div><div class="sh-sub">${z && !z.exact ? 'Repère placé au centre de la commune' : 'Prospects de cette zone'}</div>
+    <div class="list" style="margin-top:12px">${ps.map(p => prospectCard(p)).join('') || '<div class="empty">Personne dans cette zone.</div>'}</div>
+    <button class="btn ghost block" style="margin-top:10px" data-close>Fermer</button>`);
+  if (z && window.NPGlobe) NPGlobe.focus(z);
+}
+function hideSheet() { const s = $('#sheet'); s.classList.add('hidden'); s.setAttribute('aria-hidden', 'true'); $('#sheetBody').innerHTML = ''; S.openId = null; saveView(); if (window.NPGlobe) NPGlobe.home(); }
+function closeSheet() { hideSheet(); if (history.state && history.state.sheet) navBackStart(); }
+
+/* ---------- Navigation : bouton Retour et reprise au même écran ---------- */
+const TABS = ['home', 'today', 'list', 'who', 'stats', 'data'];
+let navBack = false, navWant = null, navTimer = null;
+function saveView() { try { localStorage.setItem('np-view', JSON.stringify({ tab: S.tab, at: Date.now(), y: Math.round(window.scrollY), open: S.openId || null, tdom: S.todayDomain })); } catch (e) {} }
+function navBackStart() { navBack = true; history.back(); clearTimeout(navTimer); navTimer = setTimeout(navBackEnd, 900); }
+function navBackEnd() { if (!navBack) return; navBack = false; clearTimeout(navTimer); if (navWant && navWant !== location.hash) history.pushState({ tab: navWant.slice(1) }, '', navWant); navWant = null; }
+function navSync() {
+  const h = '#' + S.tab;
+  if (navBack) navWant = h; else if (location.hash !== h) history.pushState({ tab: S.tab }, '', h);
+  saveView();
+}
+window.addEventListener('popstate', () => {
+  if (navBack) return navBackEnd();
+  if (!$('#sheet').classList.contains('hidden')) hideSheet();
+  const t = location.hash.slice(1);
+  if (TABS.includes(t) && t !== S.tab) { S.tab = t; render(); window.scrollTo(0, 0); } else saveView();
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveView(); });
+window.addEventListener('pagehide', saveView);
 
 let pendingCall = null;
 function openProspect(id) {
   const p = byId(id); if (!p) return;
+  setTimeout(() => { S.openId = id; saveView(); if (window.NPGlobe) NPGlobe.focus(zoneOf(p)); }, 0);
   const calls = callsOf(id);
   const info = [['Site web', p.website], ['Priorité', p.priority], ['Problème', p.problem], ['Service', p.service], ['Objectif', p.goal], ['E-mail', p.email]].filter(x => x[1]);
   openSheet(`
@@ -656,7 +724,8 @@ function openProspect(id) {
     ${p.notes ? `<div class="card" style="margin-top:12px;padding:12px"><div class="note" style="font-weight:700;margin-bottom:4px">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(p.notes)}</div></div>` : ''}
     ${info.length ? `<dl class="kv">${info.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${p.intro ? `<details class="more"><summary>Message d'introduction prévu</summary><div style="margin-top:8px;font-size:14px;white-space:pre-wrap">${esc(p.intro)}</div></details>` : ''}
-    ${mapsUrl(p.maps) ? `<a class="btn block ghost" style="margin-top:10px" href="${esc(mapsUrl(p.maps))}" target="_blank" rel="noopener">Ouvrir la fiche Google Maps</a>` : ''}
+    ${(() => { const z = zoneOf(p); return z.label ? `<div class="zone-line"><i></i>Zone : ${esc(z.label)}${z.lat == null ? ' (non placée sur le globe)' : z.exact ? '' : ' (centre de la commune)'}</div>` : ''; })()}
+    ${mapsUrl(p.maps, p) ? `<div class="row2" style="margin-top:10px"><a class="btn ghost" href="${esc(mapsUrl(p.maps, p))}" target="_blank" rel="noopener">Voir sur Google Maps</a>${routeUrl(p.maps, p) ? `<a class="btn ghost" href="${esc(routeUrl(p.maps, p))}" target="_blank" rel="noopener">Itinéraire</a>` : ''}</div>` : ''}
     <div class="field"><label for="manSt">Changer le statut à la main</label><div class="row">
       <select id="manSt">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
       <button class="btn" id="btnManSt">Appliquer</button></div></div>
@@ -682,7 +751,7 @@ function openProspect(id) {
     S.prospects = S.prospects.filter(x => x.id !== p.id); S.calls = S.calls.filter(c => c.prospectId !== p.id);
     closeSheet(); render(); toast('Fiche supprimée');
   };
-  document.querySelectorAll('[data-calling]').forEach(a => a.addEventListener('click', () => { pendingCall = { id: p.id, phone: normPhone(a.closest('.phone-line').querySelector('b').textContent), t: Date.now() }; }));
+  document.querySelectorAll('[data-calling]').forEach(a => a.addEventListener('click', () => { pendingCall = { id: p.id, phone: normPhone(a.closest('.phone-line').querySelector('b').textContent), t: Date.now() }; try { localStorage.setItem('np-call', JSON.stringify(pendingCall)); } catch (e) {} }));
   document.querySelectorAll('[data-delcall]').forEach(b => b.onclick = async ev => {
     ev.stopPropagation();
     if (!confirm('Supprimer cet appel du journal ?')) return;
@@ -693,7 +762,7 @@ function openProspect(id) {
 // Au retour d'un appel lancé depuis la fiche, le formulaire s'ouvre tout seul.
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && pendingCall && Date.now() - pendingCall.t > 3000) {
-    const pc = pendingCall; pendingCall = null;
+    const pc = pendingCall; pendingCall = null; try { localStorage.removeItem('np-call'); } catch (e) {}
     openLog(pc.id, 'sortant', pc.phone);
   }
 });
@@ -707,6 +776,7 @@ function statusTrail(p) {
 }
 function openLog(id, channel = 'sortant', phone) {
   const p = byId(id); if (!p) return;
+  setTimeout(() => { S.openId = id; saveView(); }, 0);
   const st = { outcome: null, channel, phone: phone || (p.phones || [])[0] || '' };
   openSheet(`
     <div class="sh-title">Noter l'appel</div>
@@ -888,11 +958,12 @@ async function handleImportText(text, name) {
   }).filter(r => r.name || r.phones.length);
   if (!mapped.length) { toast('Aucune ligne exploitable dans ce fichier'); return; }
   const noDom = mapped.filter(r => !r.domain).length;
-  const existing = mapped.filter(r => findDup(r)).length;
+  const existing = mapped.filter(r => findDup(r, r.domain || defDomain)).length;
+  const elsewhere = mapped.filter(r => !findDup(r, r.domain || defDomain) && r.phones.length && findDup(r, '')).length;
   openSheet(`<div class="sh-title">Importer ${mapped.length} prospect${mapped.length > 1 ? 's' : ''}</div>
     <div class="sh-sub">${esc(name)}</div>
     <dl class="kv"><dt>Lignes lues</dt><dd>${mapped.length}</dd><dt>Avec numéro</dt><dd>${mapped.filter(r => r.phones.length).length}</dd>
-      <dt>Déjà connus</dt><dd>${existing} (fusionnés, rien n'est écrasé)</dd><dt>Sans domaine</dt><dd>${noDom}</dd></dl>
+      <dt>Déjà connus</dt><dd>${existing} (fusionnés, rien n'est écrasé)</dd>${elsewhere ? `<dt>Même numéro dans un autre domaine</dt><dd>${elsewhere} (fiches séparées, chaque domaine garde la sienne)</dd>` : ''}<dt>Sans domaine</dt><dd>${noDom}</dd></dl>
     ${noDom ? `<div class="field"><label>Domaine pour les lignes qui n'en ont pas</label>
       <input id="impDom" list="domList" value="${esc(defDomain || (S.listDomain !== 'Tous' ? S.listDomain : ''))}" placeholder="Ex. Immobilier">
       <datalist id="domList">${S.domains.map(d => `<option value="${esc(d)}">`).join('')}</datalist></div>` : ''}
@@ -921,14 +992,19 @@ async function handleImportText(text, name) {
       }
     }
     await saveDomains();
-    closeSheet(); S.tab = 'list'; S.listDomain = 'Tous'; S.listStatus = 'tous'; render();
+    const doms = [...new Set(mapped.map(r => r.domain))];
+    LIST_KEYS.forEach(k => { if (k !== 'listSort') S[k] = { listDomain: 'Tous', listStatus: 'tous', listCity: 'Toutes', listPrio: 'Toutes', listPeriod: 'tout', listQuery: '' }[k]; });
+    S.listDomain = doms.length === 1 ? doms[0] : 'Tous'; saveFilters();
+    closeSheet(); S.tab = 'list'; render();
     toast(`${added} ajouté${added > 1 ? 's' : ''}, ${merged} fusionné${merged > 1 ? 's' : ''}`);
   };
 }
-function findDup(r) {
-  if (!r.phones.length) return S.prospects.find(p => r.name && p.name.toLowerCase() === r.name.toLowerCase());
+// Doublon = même numéro (ou même nom sans numéro) DANS LE MÊME DOMAINE : un contact ne passe jamais d'un domaine à l'autre.
+function findDup(r, dom = r.domain) {
+  const same = S.prospects.filter(p => !dom || p.domain === dom);
+  if (!r.phones.length) return same.find(p => r.name && p.name.toLowerCase() === r.name.toLowerCase());
   const keys = r.phones.map(phoneKey);
-  return S.prospects.find(p => (p.phones || []).some(n => keys.includes(phoneKey(n))));
+  return same.find(p => (p.phones || []).some(n => keys.includes(phoneKey(n))));
 }
 async function restoreBackup(j) {
   const n = (j.prospects || []).length, c = (j.calls || []).length;
@@ -994,12 +1070,26 @@ async function wipeAll() {
 function netLabel() { $('#netState').textContent = navigator.onLine ? 'Données sur ce téléphone · marche sans internet' : 'Hors connexion · tout fonctionne'; }
 window.addEventListener('online', netLabel); window.addEventListener('offline', netLabel);
 (async function init() {
+  if (window.NPGlobe) NPGlobe.onPin(openZone);
   db = await openDB();
   await loadAll();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   netLabel();
-  window.addEventListener('hashchange', () => { const t = location.hash.slice(1); if (['home', 'today', 'list', 'who', 'stats', 'data'].includes(t)) { S.tab = t; render(); } });
-  const hash = location.hash.slice(1); if (['home', 'today', 'list', 'who', 'stats', 'data'].includes(hash)) S.tab = hash;
+  // Reprise : on revient sur l'écran (et la fiche) quittés il y a moins de 6 h ; sinon l'accueil.
+  let last = null; try { last = JSON.parse(localStorage.getItem('np-view') || 'null'); } catch (e) {}
+  const recent = last && Date.now() - last.at < 6 * 36e5;
+  const hash = location.hash.slice(1);
+  const start = TABS.includes(hash) ? hash : (recent && TABS.includes(last.tab) ? last.tab : 'home');
+  if (recent && last.tdom) S.todayDomain = last.tdom;
+  history.replaceState({ tab: 'home' }, '', '#home');
+  S.tab = start;
+  if (start !== 'home') history.pushState({ tab: start }, '', '#' + start);
   render();
+  if (recent && start === last.tab) {
+    if (last.y) requestAnimationFrame(() => window.scrollTo(0, last.y));
+    let pc = null; try { pc = JSON.parse(localStorage.getItem('np-call') || 'null'); localStorage.removeItem('np-call'); } catch (e) {}
+    if (pc && byId(pc.id) && Date.now() - pc.t > 3000 && Date.now() - pc.t < 2 * 36e5) openLog(pc.id, 'sortant', pc.phone);
+    else if (last.open && byId(last.open)) openProspect(last.open);
+  }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

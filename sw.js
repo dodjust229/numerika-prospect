@@ -1,5 +1,5 @@
-const CACHE = 'numerika-prospect-v8';
-const SHELL = ['./', './index.html', './app.css', './app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './modele-import-prospects.csv'];
+const CACHE = 'numerika-prospect-v9';
+const SHELL = ['./', './index.html', './app.css', './app.js', './globe.js', './vendor/d3-array.min.js', './vendor/d3-geo.min.js', './vendor/geo.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './modele-import-prospects.csv'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

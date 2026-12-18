@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<canvas id="globe" aria-hidden="true"></canvas>
 <div id="app">
   <header class="top">
     <div class="brand" data-goto="home" role="button" tabindex="0" aria-label="Revenir à l'accueil">
@@ -42,6 +43,10 @@
 </div>
 <div id="toast" class="toast"></div>
 <input type="file" id="fileInput" accept=".csv,.json,text/csv,application/json,text/plain" hidden>
+<script src="vendor/d3-array.min.js"></script>
+<script src="vendor/d3-geo.min.js"></script>
+<script src="vendor/geo.js"></script>
+<script src="globe.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
