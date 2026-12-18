@@ -46,6 +46,8 @@
     ' float gl1=abs(fract(lat/10.+.5)-.5)*10.,gl2=abs(fract(lon/10.+.5)-.5)*10.*cos(L.y);',
     ' float grid=max(1.-smoothstep(0.,dg*1.3,gl1),1.-smoothstep(0.,dg*1.3,gl2))*(1.-smoothstep(2.5,10.,k));',
     ' col+=cy*grid*.32;',
+    ' float fk=smoothstep(8.,30.,k);float f1=abs(fract(lat*10.+.5)-.5)*.1,f2=abs(fract(lon*10.+.5)-.5)*.1*cos(L.y);',
+    ' col=mix(col,col*.55,fk);col+=cy*fk*.22*max(1.-smoothstep(0.,dg*1.2,f1),1.-smoothstep(0.,dg*1.2,f2));',
     ' float rim=pow(1.-z,2.6);col+=cy*rim*(.75+.6*g);',
     ' float sw=fract(t*.07)*2.6-1.3;float band=exp(-pow((q.y-sw)*14.,2.));col+=cy*band*.10*(1.-smoothstep(2.5,10.,k));',
     ' col+=cy*g*.18;',
