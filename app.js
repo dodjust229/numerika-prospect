@@ -325,6 +325,9 @@ const ZONES = [
   ['porto novo', 'Porto-Novo', 6.49646, 2.60359, 'c'], ['seme', 'Sèmè-Podji', 6.42352, 2.58457, 'c'], ['parakou', 'Parakou', 9.33716, 2.63031, 'c']
 ];
 function zoneOf(p) {
+  if (p && p.lat !== null && p.lat !== undefined && p.lat !== '' && p.lon !== null && p.lon !== undefined && p.lon !== '' && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)) && Math.abs(Number(p.lat)) <= 90 && Math.abs(Number(p.lon)) <= 180) {
+    return { label: p.name || p.id, lat: Number(p.lat), lon: Number(p.lon), exact: true, name: p.name, id: p.id };
+  }
   const c = String((p && p.city) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (!c) return { label: '', lat: null, lon: null, exact: false };
   const hits = ZONES.map(z => [c.indexOf(z[0]), z]).filter(h => h[0] >= 0);
@@ -699,9 +702,14 @@ function openSheet(html) { S.openId = null; if (!(history.state && history.state
 /* ---------- Globe : repères par zone ---------- */
 function globePins() {
   if (!window.NPGlobe) return;
-  const m = {};
-  S.prospects.forEach(p => { const z = zoneOf(p); if (z.lat == null) return; (m[z.label] = m[z.label] || { label: z.label, lat: z.lat, lon: z.lon, n: 0 }).n++; });
-  NPGlobe.setPins(Object.values(m));
+  const colors = { traiter: '#8b909a', chaud: '#e2c05c', rdv: '#7aa2e8', converti: '#62c792', paye: '#a98fe6', refuse: '#e5747e' };
+  const pins = [];
+  S.prospects.forEach(p => {
+    const z = zoneOf(p); if (z.lat == null || z.lon == null) return;
+    const group = (STATUS[p.status] || STATUS.nouveau).g;
+    pins.push({ label: p.id, name: p.name, zone: z.label, lat: z.lat, lon: z.lon, n: 1, color: colors[group] || colors.traiter, status: p.status, exact: z.exact });
+  });
+  NPGlobe.setPins(pins);
 }
 /* Point de départ de l'arc : la position du téléphone seulement après l'accord de l'utilisateur, sinon le centre de Cotonou. Jamais enregistrée. */
 function geoOn() { try { return localStorage.getItem('np-geo') === '1'; } catch (e) { return false; } }
@@ -712,6 +720,14 @@ function useGeo(ask) {
     if (window.NPGlobe) NPGlobe.setStart([pos.coords.longitude, pos.coords.latitude], 'Ma position');
     const b = document.querySelector('.geo-btn'); if (b) b.remove();
   }, () => { if (ask) toast('Position refusée : départ depuis le centre de Cotonou'); }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 });
+}
+function openGlobeGroup(ids) {
+  const wanted = new Set(ids || []);
+  const ps = S.prospects.filter(p => wanted.has(p.id)).sort((a, b) => a.name.localeCompare(b.name));
+  if (!ps.length) return;
+  const approximate = ps.some(p => !zoneOf(p).exact);
+  openSheet(`<div class="sh-title">${ps.length} prospect${ps.length > 1 ? 's' : ''} dans cette zone</div><div class="sh-sub">${approximate ? 'Certains repères utilisent le centre de la ville, pas l’adresse exacte.' : 'Positions géographiques enregistrées.'}</div><div class="list" style="margin-top:12px">${ps.map(p => prospectCard(p)).join('')}</div><button class="btn ghost block" style="margin-top:10px" data-close>Fermer</button>`);
+  if (window.NPGlobe) NPGlobe.focus(zoneOf(ps[0]));
 }
 function openZone(label) {
   const ps = S.prospects.filter(p => zoneOf(p).label === label).sort((a, b) => a.name.localeCompare(b.name));
@@ -753,7 +769,7 @@ function openProspect(id) {
   openSheet(`
     <div style="display:flex;gap:12px;align-items:center"><div class="num" style="min-width:48px;height:48px;font-size:17px">${p.num}</div>
       <div style="flex:1;min-width:0"><div class="sh-title">${esc(p.name)}</div><div class="sh-sub">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
-    <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}${p.rdvPlace && p.nextType === 'rdv' ? `<span class="note">· ${esc(p.rdvPlace)}</span>` : ''}</div>
+    <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}${p.rdvPlace && p.nextType === 'rdv' ? `<span class="note">· ${esc(p.rdvPlace)}</span>` : ''}${!zoneOf(p).exact ? '<span class="note">Repère approximatif · centre de la ville</span>' : ''}</div>
     ${(p.phones || []).map(n => `<div class="phone-line"><b>${fmtPhone(n)}</b><div class="acts">
       <a class="a-call" href="${telHref(n)}" data-calling="${p.id}" data-phone="${esc(n)}" aria-label="Appeler">📞</a>
       ${p.whatsapp && phoneKey(p.whatsapp) === phoneKey(n) ? `<a class="a-wa" href="${waHref(p.whatsapp)}" target="_blank" rel="noopener" aria-label="WhatsApp confirmé">💬</a>` : ''}</div></div>`).join('') || '<div class="note" style="margin-top:8px">Aucun numéro enregistré.</div>'}
@@ -951,6 +967,7 @@ const HEADER_MAP = {
   service: 'service', serviceaproposer: 'service', message: 'intro', messagedintroduction: 'intro',
   objectif: 'goal', objectifdelappel: 'goal', notes: 'notes', note: 'notes', averifier: 'check',
   email: 'email', mail: 'email', lienmaps: 'maps', fichegooglemaps: 'maps', maps: 'maps', googlemaps: 'maps',
+  latitude: 'lat', lat: 'lat', longitude: 'lon', lng: 'lon', lon: 'lon',
   telephones_note: 'phoneNote', notetelephone: 'phoneNote'
 };
 const keyNorm = k => String(k).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -971,6 +988,12 @@ function parseCSV(text) {
   const head = rows.shift() || [];
   return rows.filter(r => r.some(x => x.trim())).map(r => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
 }
+function mapCoordsFromUrl(value) {
+  const s = String(value || '');
+  const patterns = [/@(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/, /!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)/, /[?&](?:q|query)=(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/i];
+  for (const re of patterns) { const m = s.match(re); if (m) { const lat = Number(m[1]), lon = Number(m[2]); if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon }; } }
+  return null;
+}
 function mapRow(r) {
   const o = {};
   for (const [k, v] of Object.entries(r)) {
@@ -982,6 +1005,10 @@ function mapRow(r) {
     else o[t] = val;
   }
   if (o.num) o.num = parseInt(o.num, 10) || null;
+  if (o.lat !== undefined) o.lat = Number(String(o.lat).replace(',', '.'));
+  if (o.lon !== undefined) o.lon = Number(String(o.lon).replace(',', '.'));
+  if (!Number.isFinite(o.lat) || !Number.isFinite(o.lon) || Math.abs(o.lat) > 90 || Math.abs(o.lon) > 180) { delete o.lat; delete o.lon; }
+  if ((o.lat === undefined || o.lon === undefined) && o.maps) { const coords = mapCoordsFromUrl(o.maps); if (coords) { o.lat = coords.lat; o.lon = coords.lon; } }
   o.phones = extractPhones(o.phones || '');
   o.whatsapp = extractPhones(o.whatsapp || '')[0] || '';
   if (o.city) o.city = o.city.replace(/^B[ée]nin,\s*/i, '');
@@ -1029,7 +1056,7 @@ async function handleImportText(text, name) {
       const dup = findDup(r);
       if (dup) {
         if (r.name) dup.name = r.name;
-        for (const k of ['category', 'city', 'website', 'priority', 'problem', 'service', 'intro', 'goal', 'email', 'maps', 'whatsapp']) if (r[k] && r[k] !== '—' && r[k] !== 'N/A') dup[k] = r[k];
+        for (const k of ['category', 'city', 'website', 'priority', 'problem', 'service', 'intro', 'goal', 'email', 'maps', 'whatsapp', 'lat', 'lon']) if (r[k] && r[k] !== '—' && r[k] !== 'N/A') dup[k] = r[k];
         // Le fichier importé est la source la plus récente pour les numéros ; les journaux d'appels gardent leurs anciens numéros.
         if (r.phones.length) dup.phones = [...new Set(r.phones)];
         if (r.notes && !(dup.notes || '').includes(r.notes)) dup.notes = (dup.notes ? dup.notes + '\n' : '') + r.notes;
@@ -1038,7 +1065,7 @@ async function handleImportText(text, name) {
       } else {
         const p = { id: uid(), num: await nextNum(r.num), name: r.name || 'Sans nom', domain: r.domain, category: r.category || '', whatsapp: r.whatsapp || '', phones: r.phones, city: r.city || '', website: r.website || '',
           priority: (r.priority || '').toUpperCase().slice(0, 1), problem: r.problem || '', service: r.service || '', intro: r.intro || '', goal: r.goal || '',
-          notes: r.notes || '', email: r.email || '', maps: r.maps || '', status: 'nouveau', createdAt: localISO(new Date()), updatedAt: localISO(new Date()) };
+          notes: r.notes || '', email: r.email || '', maps: r.maps || '', lat: r.lat, lon: r.lon, status: 'nouveau', createdAt: localISO(new Date()), updatedAt: localISO(new Date()) };
         await put('prospects', p); S.prospects.push(p); added++;
       }
     }
@@ -1123,7 +1150,7 @@ async function wipeAll() {
 function netLabel() { $('#netState').textContent = navigator.onLine ? 'Données sur ce téléphone · marche sans internet' : 'Hors connexion · tout fonctionne'; }
 window.addEventListener('online', netLabel); window.addEventListener('offline', netLabel);
 (async function init() {
-  if (window.NPGlobe) { NPGlobe.onPin(openZone); if (geoOn()) useGeo(false); }
+  if (window.NPGlobe) { NPGlobe.onPin(selection => Array.isArray(selection) ? openGlobeGroup(selection) : openProspect(selection)); if (geoOn()) useGeo(false); }
   db = await openDB();
   await loadAll();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
