@@ -78,7 +78,22 @@ window.NP_EN = {
   // Toasts
   'Appel enregistré ✓': 'Call saved ✓', 'Statut mis à jour ✓': 'Status updated ✓', 'Fiche supprimée': 'Record deleted', 'Domaine ajouté': 'Sector added', 'Sauvegarde téléchargée': 'Backup downloaded', 'Sauvegarde restaurée': 'Backup restored', 'Tout est effacé': 'Everything erased',
   'Le statut est déjà celui-là': 'Status is already that', 'Indique un domaine': 'Enter a sector', 'Aucune ligne exploitable dans ce fichier': 'No usable rows in this file', 'Position indisponible sur cet appareil': 'Location unavailable on this device',
-  'lun': 'Mon', 'mar': 'Tue', 'mer': 'Wed', 'jeu': 'Thu', 'ven': 'Fri', 'sam': 'Sat', 'dim': 'Sun'
+  'lun': 'Mon', 'mar': 'Tue', 'mer': 'Wed', 'jeu': 'Thu', 'ven': 'Fri', 'sam': 'Sat', 'dim': 'Sun',
+  // v16 : connexion obligatoire, animation d'ouverture
+  'Créer un compte': 'Create an account', "Vos prospects restent protégés : rien ne s'affiche sans connexion.": 'Your prospects stay protected: nothing shows until you sign in.',
+  'Passer': 'Skip', 'ACCÉDER À MON ESPACE': 'OPEN MY WORKSPACE',
+  "Chaque appel est une nouvelle opportunité. Aujourd'hui, faisons avancer les choses.": 'Every call is a new opportunity. Today, let\'s move things forward.',
+  'Le client de demain attend peut-être votre appel de ce matin.': "Tomorrow's client may be waiting for this morning's call.",
+  'Un « non » vous rapproche du prochain « oui ». On décroche ?': 'Every "no" brings you closer to the next "yes". Ready to call?',
+  'Les grandes ventes commencent par une simple conversation.': 'Great sales start with a simple conversation.',
+  'Votre territoire est prêt. À vous de le conquérir.': 'Your territory is ready. Go win it.',
+  'La régularité bat le talent quand le talent ne décroche pas.': "Consistency beats talent when talent doesn't pick up the phone.",
+  "Chaque prospect appelé est une porte qui s'ouvre.": 'Every prospect you call is a door opening.',
+  "Aujourd'hui, une seule mission : transformer les contacts en clients.": 'One mission today: turn contacts into clients.',
+  "Le meilleur moment pour appeler, c'est maintenant.": 'The best time to call is now.',
+  'Derrière chaque numéro, une entreprise qui a besoin de vous.': 'Behind every number is a business that needs you.',
+  'Petits appels, grands résultats. On commence ?': 'Small calls, big results. Shall we start?',
+  "Votre prochain client n'attend qu'un coup de fil.": 'Your next client is just one call away.',
 };
 window.NP_EN_RX = [
   ['(\\d+) rappels vous attendent, (.+)\\. On s\'y met \\?', '$1 callbacks are waiting for you, $2. Shall we?'],

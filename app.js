@@ -205,8 +205,97 @@ async function shareFile(name, text, type) {
 }
 const stamp = () => localISO(new Date()).replace('T', '_').replace(':', 'h');
 
+/* ---------- Connexion obligatoire et animation d'ouverture (v16) ---------- */
+// Aucune fiche n'est visible tant que personne n'est connecté sur cet appareil. Les données du téléphone restent
+// intactes derrière l'écran de connexion ; une fois connecté, la session reste ouverte même sans internet.
+const isLocked = () => !!(window.NPSync && NPSync.enabled && !NPSync.signedIn);
+const MOTIV = [
+  "Chaque appel est une nouvelle opportunité. Aujourd'hui, faisons avancer les choses.",
+  'Le client de demain attend peut-être votre appel de ce matin.',
+  'Un « non » vous rapproche du prochain « oui ». On décroche ?',
+  "Les grandes ventes commencent par une simple conversation.",
+  'Votre territoire est prêt. À vous de le conquérir.',
+  "La régularité bat le talent quand le talent ne décroche pas.",
+  'Chaque prospect appelé est une porte qui s\'ouvre.',
+  "Aujourd'hui, une seule mission : transformer les contacts en clients.",
+  'Le meilleur moment pour appeler, c\'est maintenant.',
+  'Derrière chaque numéro, une entreprise qui a besoin de vous.',
+  'Petits appels, grands résultats. On commence ?',
+  "Votre prochain client n'attend qu'un coup de fil."
+];
+function nextMotiv() {
+  let st = null; try { st = JSON.parse(localStorage.getItem('np-motiv') || 'null'); } catch (e) {}
+  if (!st || !Array.isArray(st.o) || st.i >= st.o.length || st.o.length !== MOTIV.length) {
+    const o = MOTIV.map((_, i) => i); for (let i = o.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+    if (st && st.last === o[0]) o.push(o.shift());
+    st = { o, i: 0 };
+  }
+  const k = st.o[st.i++]; st.last = k; try { localStorage.setItem('np-motiv', JSON.stringify(st)); } catch (e) {}
+  return MOTIV[k];
+}
+function viewGate() {
+  return `<section class="gate"><div class="gate-card">
+    <div class="gate-logo">N</div>
+    <div class="gate-name">Numérika <span>Prospect</span></div>
+    <p class="gate-line">${esc(nextMotiv())}</p>
+    <button class="gate-cta" data-act="authlogin">${NPPrefs.icon('user')}<span>Se connecter</span></button>
+    <button class="gate-alt" data-act="authsignup">Créer un compte</button>
+    <p class="gate-note">${NPPrefs.icon('lock')}Vos prospects restent protégés : rien ne s'affiche sans connexion.</p>
+  </div></section>`;
+}
+let wasLocked = null;
+function renderGate() {
+  document.body.classList.add('locked', 'is-home');
+  $('#view').innerHTML = viewGate();
+  if (window.NPGlobe) { NPGlobe.setPins([]); NPGlobe.screen('home'); }
+}
+// Dernière activité : sert à rejouer l'animation après une longue pause.
+const IDLE_MS = 3 * 36e5;
+const markActive = () => { try { localStorage.setItem('np-active', String(Date.now())); } catch (e) {} };
+function introDue() {
+  let day = '', act = 0; try { day = localStorage.getItem('np-intro-day') || ''; act = +localStorage.getItem('np-active') || 0; } catch (e) {}
+  return day !== dayKey(new Date()) || Date.now() - act > IDLE_MS;
+}
+let introOn = false;
+function playIntro() {
+  if (introOn || isLocked()) return;
+  introOn = true;
+  try { localStorage.setItem('np-intro-day', dayKey(new Date())); } catch (e) {} markActive();
+  const reduceM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const d = new Date(), date = d.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' });
+  const el = document.createElement('div'); el.id = 'intro'; el.className = 'intro' + (reduceM ? ' fast' : '');
+  el.innerHTML = `<button class="intro-skip" data-intro="skip">Passer</button>
+    <div class="intro-txt"><div class="intro-date">${esc(date)}</div><h1 class="intro-msg">${esc(nextMotiv())}</h1></div>
+    <button class="intro-cta" data-intro="go"><span>ACCÉDER À MON ESPACE</span>${NPPrefs.icon('arrow')}</button>`;
+  document.body.appendChild(el); document.body.classList.add('intro-on');
+  const T = [];
+  const step = (ms, fn) => T.push(setTimeout(fn, reduceM ? 0 : ms));
+  if (window.NPGlobe) { NPGlobe.setPins([]); NPGlobe.lights(0, 0, 0); NPGlobe.intro(); }
+  step(250, () => window.NPGlobe && NPGlobe.lights(0, 1, 2400));   // l'éclairage s'allume
+  step(1900, () => globePins());                                   // les points commerciaux apparaissent
+  step(2500, () => el.classList.add('s-msg'));                     // message motivant
+  step(3400, () => el.classList.add('s-cta'));                     // bouton
+  const end = goTab => {
+    T.forEach(clearTimeout); introOn = false;
+    if (window.NPGlobe) NPGlobe.lights(1, 1, 0);
+    el.classList.add('out'); document.body.classList.remove('intro-on');
+    setTimeout(() => el.remove(), 420);
+    if (goTab && goTab !== S.tab) { S.tab = goTab; history.pushState({ tab: goTab }, '', '#' + goTab); }
+    render(); window.scrollTo(0, 0);
+  };
+  el.addEventListener('click', e => { const b = e.target.closest('[data-intro]'); if (b) end(b.dataset.intro === 'go' ? 'today' : 'home'); });
+}
+document.addEventListener('pointerdown', markActive, { passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { markActive(); return; }
+  if (!isLocked() && introDue() && $('#sheet').classList.contains('hidden')) { S.tab = 'home'; render(); playIntro(); }
+});
+
 /* ---------- Rendu principal ---------- */
 function render() {
+  if (isLocked()) { wasLocked = true; return renderGate(); }
+  document.body.classList.remove('locked');
+  if (wasLocked) { wasLocked = false; S.tab = 'home'; history.replaceState({ tab: 'home' }, '', '#home'); if (introDue()) setTimeout(playIntro, 0); }
   document.querySelectorAll('.bottom button').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
   const gb = $('#btnSet'); if (gb) gb.classList.toggle('on', S.tab === 'settings');
   const v = $('#view');
@@ -1193,7 +1282,9 @@ async function wipeAll() {
   S.tab = start;
   if (start !== 'home') history.pushState({ tab: start }, '', '#' + start);
   render();
-  if (recent && start === last.tab) {
+  if (isLocked()) wasLocked = true;
+  else if (introDue()) { S.tab = 'home'; render(); playIntro(); }
+  if (!isLocked() && !introOn && recent && start === last.tab) {
     if (last.y) requestAnimationFrame(() => window.scrollTo(0, last.y));
     let pc = null; try { pc = JSON.parse(localStorage.getItem('np-call') || 'null'); localStorage.removeItem('np-call'); } catch (e) {}
     if (pc && byId(pc.id) && Date.now() - pc.t > 3000 && Date.now() - pc.t < 2 * 36e5) openLog(pc.id, 'sortant', pc.phone);

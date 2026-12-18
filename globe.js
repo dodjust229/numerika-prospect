@@ -18,76 +18,154 @@
   var HOME = function () { return (W >= 960 && W > H * 1.15) ? { r: [-2.3, -7.6], k: 0.38, y: 0.47 } : { r: [-2.3, -7.6], k: 0.52, y: 0.23 }; };
   function setProj(v) { proj.rotate([v.r[0], v.r[1], 0]).scale(v.k * M).translate([W / 2, v.y * H]); }
 
-  /* ---------- WebGL : la Terre (lancer de rayon sur un quad plein écran, même projection que d3) ---------- */
-  var gl = null, prog = null, U = {}, texOk = 0;
-  var VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
-  var FS = [
-    '#ifdef GL_FRAGMENT_PRECISION_HIGH','precision highp float;','#else','precision mediump float;','#endif',
-    'uniform sampler2D tc,tr;uniform vec2 c;uniform float R,l0,p0,t,k,g;',
+  /* ---------- WebGL : la Terre en relief (v16).
+     Maillage sphérique déplacé par l'altitude (relief NASA exagéré, visible sur le bord du globe), même projection
+     orthographique que d3 pour que frontières, repères et plongée restent alignés. Éclairage directionnel qui tourne
+     lentement, ombrage du relief au pixel, occlusion, océan spéculaire, atmosphère. Au très fort zoom (relief aplati),
+     lancer de rayon exact sur un quad plein écran. Repli 2D sans WebGL. ---------- */
+  var gl = null, qp = null, mp = null, U = {}, MU = {}, texOk = 0, mesh = null, hgtData = null, lt = 1, ltT = null;
+  var SHADE = [
+    'uniform sampler2D tc,tr;uniform float t,k,g,lt;',
     'const float PI=3.14159265;',
-    'vec2 ll(vec2 q){float z=sqrt(max(0.,1.-dot(q,q)));vec3 v=vec3(z,q.x,q.y);float cp=cos(p0),sp=sin(p0);',
-    ' float x=v.x*cp+v.z*sp,zz=v.z*cp-v.x*sp;return vec2(atan(v.y,x)-l0,asin(clamp(zz,-1.,1.)));}',
-    'vec2 uv(vec2 a){return vec2(fract(a.x/(2.*PI)+.5),.5-a.y/PI);}',
-    'float hgt(vec2 q){return texture2D(tr,uv(ll(q))).r;}',
-    'void main(){',
-    ' vec2 q=(gl_FragCoord.xy-c)/R;float r2=dot(q,q),r=sqrt(r2);vec3 cy=vec3(.32,.86,1.);',
-    ' if(r2>1.){float a=pow(clamp(1.-(r-1.)/.16,0.,1.),2.6)*(.55+.45*g);gl_FragColor=vec4(cy*a,a);return;}',
-    ' float z=sqrt(1.-r2);vec2 L=ll(q);vec2 st=uv(L);vec3 col=texture2D(tc,st).rgb;float h=texture2D(tr,st).r;',
-    ' float e=1.6/R;float hx=hgt(q+vec2(e,0.)),hy=hgt(q+vec2(0.,e));',
-    ' vec3 n=normalize(vec3(q.x,q.y,z)-vec3(hx-h,hy-h,0.)*2.2);',
-    ' vec3 Ld=normalize(vec3(-.45,.55,.75));float dif=max(dot(n,Ld),0.);',
-    ' float sea=1.-smoothstep(.0,.035,h);',
-    ' col=pow(col,vec3(1.1))*vec3(.78,.95,1.1);float lum=dot(col,vec3(.3,.59,.11));',
-    ' col=mix(col,vec3(.05,.42,.62)*(.35+lum*1.6),.38);',
-    ' col*=.32+dif*.95;',
-    ' vec3 hv=normalize(Ld+vec3(0.,0.,1.));col+=sea*pow(max(dot(n,hv),0.),40.)*vec3(.5,.85,1.)*.55;',
-    ' col+=(1.-sea)*h*vec3(.10,.30,.32)*dif;',
-    ' float dg=57.2958/(R*max(z,.18));float lat=L.y*57.2958,lon=L.x*57.2958;',
-    ' float gl1=abs(fract(lat/10.+.5)-.5)*10.,gl2=abs(fract(lon/10.+.5)-.5)*10.*cos(L.y);',
+    'const vec3 cy=vec3(.32,.86,1.);',
+    'vec3 shade(vec3 nG,vec3 E,vec3 N,vec2 st,float lat,float lon,float z,vec2 q,float px){',
+    ' vec3 col=texture2D(tc,st).rgb;float h=texture2D(tr,st).r;',
+    ' vec2 d=vec2(1./2048.,1./1024.);',
+    ' float hx=texture2D(tr,st+vec2(d.x,0.)).r,hw=texture2D(tr,st-vec2(d.x,0.)).r,hn=texture2D(tr,st-vec2(0.,d.y)).r,hs=texture2D(tr,st+vec2(0.,d.y)).r;',
+    ' float S=7.5*(1.-.6*smoothstep(4.,30.,k));',
+    ' vec3 n=normalize(nG-(E*(hx-hw)/max(cos(lat),.25)+N*(hn-hs))*S);',
+    ' float m4=(texture2D(tr,st+vec2(6.*d.x,0.)).r+texture2D(tr,st-vec2(6.*d.x,0.)).r+texture2D(tr,st+vec2(0.,6.*d.y)).r+texture2D(tr,st-vec2(0.,6.*d.y)).r)*.25;',
+    ' float ao=clamp(1.-(m4-h)*3.2,.55,1.);',
+    ' float a=t*.045;vec3 Ld=normalize(vec3(-.55+.35*sin(a),.5+.12*cos(a*1.3),.62));',
+    ' float dif=max(dot(n,Ld),0.);float wrap=max(dot(nG,Ld)*.5+.5,0.);',
+    ' float sea=1.-smoothstep(.0,.03,h);',
+    ' col=pow(col,vec3(1.08))*vec3(.82,.97,1.08);float lum=dot(col,vec3(.3,.59,.11));',
+    ' col=mix(col,vec3(.05,.40,.62)*(.35+lum*1.6),.30);',
+    ' col*=(.07+wrap*.16+dif*1.2)*ao;',
+    ' vec3 hv=normalize(Ld+vec3(0.,0.,1.));col+=sea*pow(max(dot(nG,hv),0.),60.)*vec3(.55,.85,1.)*.65;',
+    ' col+=(1.-sea)*smoothstep(.05,.6,h)*vec3(.16,.34,.36)*dif;',
+    ' float dg=57.2958*px/max(z,.18);float la=lat*57.2958,lo=lon*57.2958;',
+    ' float gl1=abs(fract(la/15.+.5)-.5)*15.,gl2=abs(fract(lo/15.+.5)-.5)*15.*cos(lat);',
     ' float grid=max(1.-smoothstep(0.,dg*1.3,gl1),1.-smoothstep(0.,dg*1.3,gl2))*(1.-smoothstep(2.5,10.,k));',
-    ' col+=cy*grid*.32;',
-    ' float fk=smoothstep(8.,30.,k);float f1=abs(fract(lat*10.+.5)-.5)*.1,f2=abs(fract(lon*10.+.5)-.5)*.1*cos(L.y);',
-    ' col=mix(col,col*.55,fk);col+=cy*fk*.22*max(1.-smoothstep(0.,dg*1.2,f1),1.-smoothstep(0.,dg*1.2,f2));',
-    ' float rim=pow(1.-z,2.6);col+=cy*rim*(.75+.6*g);',
-    ' float sw=fract(t*.07)*2.6-1.3;float band=exp(-pow((q.y-sw)*14.,2.));col+=cy*band*.10*(1.-smoothstep(2.5,10.,k));',
-    ' col+=cy*g*.18;',
-    ' gl_FragColor=vec4(col,1.);}'
+    ' col+=cy*grid*.07;',
+    ' float fk=smoothstep(8.,30.,k);float f1=abs(fract(la*10.+.5)-.5)*.1,f2=abs(fract(lo*10.+.5)-.5)*.1*cos(lat);',
+    ' col=mix(col,col*.6,fk);col+=cy*fk*.20*max(1.-smoothstep(0.,dg*1.2,f1),1.-smoothstep(0.,dg*1.2,f2));',
+    ' float rim=pow(1.-z,2.4);col+=cy*rim*(.65+.6*g);',
+    ' float sw=fract(t*.07)*2.6-1.3;float band=exp(-pow((q.y-sw)*14.,2.));col+=cy*band*.07*(1.-smoothstep(2.5,10.,k));',
+    ' col+=cy*g*.16;',
+    ' return col*lt;}'
   ].join('\n');
+  var HEAD = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n';
+  /* Quad : atmosphère (toujours) et Terre exacte au très fort zoom */
+  var QVS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+  var QFS = HEAD + SHADE + '\n' + [
+    'uniform vec2 c;uniform float R,l0,p0,md;',
+    'void main(){',
+    ' vec2 q=(gl_FragCoord.xy-c)/R;float r2=dot(q,q),r=sqrt(r2);',
+    ' if(r2>1.){float a=pow(clamp(1.-(r-1.)/.17,0.,1.),2.4)*(.55+.45*g)*lt;gl_FragColor=vec4(cy*a,a);return;}',
+    ' if(md>.5)discard;',
+    ' float z=sqrt(1.-r2);vec3 v=vec3(z,q.x,q.y);float cp=cos(p0),sp=sin(p0);',
+    ' float x=v.x*cp+v.z*sp,zz=v.z*cp-v.x*sp;float lon=atan(v.y,x)-l0,lat=asin(clamp(zz,-1.,1.));',
+    ' vec2 st=vec2(fract(lon/(2.*PI)+.5),.5-lat/PI);',
+    ' float lam=lon+l0;vec3 e=vec3(-sin(lam),cos(lam),0.),nn=vec3(-cos(lam)*sin(lat),-sin(lam)*sin(lat),cos(lat));',
+    ' vec3 E=vec3(e.y,e.z*cp+e.x*sp,e.x*cp-e.z*sp),N=vec3(nn.y,nn.z*cp+nn.x*sp,nn.x*cp-nn.z*sp);',
+    ' gl_FragColor=vec4(shade(vec3(q,z),E,N,st,lat,lon,z,q,1./R),1.);}'
+  ].join('\n');
+  /* Maillage : chaque sommet = (longitude, latitude, altitude 0..1) */
+  var MVS = [
+    'attribute vec3 a;uniform vec2 c,vp;uniform float R,l0,p0,ex;',
+    'varying vec2 vst;varying vec3 vP,vE,vN;varying float vla,vlo;',
+    'void main(){',
+    ' float lam=a.x+l0,ph=a.y,cph=cos(ph),c0=cos(p0),s0=sin(p0);',
+    ' vec3 v=vec3(cos(lam)*cph,sin(lam)*cph,sin(ph));',
+    ' vec3 P=vec3(v.y,v.z*c0+v.x*s0,v.x*c0-v.z*s0);',
+    ' vec3 e=vec3(-sin(lam),cos(lam),0.),n=vec3(-cos(lam)*sin(ph),-sin(lam)*sin(ph),cph);',
+    ' vE=vec3(e.y,e.z*c0+e.x*s0,e.x*c0-e.z*s0);vN=vec3(n.y,n.z*c0+n.x*s0,n.x*c0-n.z*s0);',
+    ' float r=1.+a.z*ex;vec2 s=c+R*r*P.xy;',
+    ' gl_Position=vec4(s/vp*2.-1.,-P.z*r*.5,1.);',
+    ' vst=vec2(a.x/6.2831853+.5,.5-a.y/3.14159265);vP=P;vla=a.y;vlo=a.x;}'
+  ].join('\n');
+  var MFS = HEAD + SHADE + '\n' + [
+    'uniform float Rf;varying vec2 vst;varying vec3 vP,vE,vN;varying float vla,vlo;',
+    'void main(){vec3 nG=normalize(vP);',
+    ' gl_FragColor=vec4(shade(nG,normalize(vE),normalize(vN),vst,vla,vlo,max(nG.z,0.),nG.xy,1./Rf),1.);}'
+  ].join('\n');
+  function compile(vs, fs) {
+    function sh(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+    var p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link'); return p;
+  }
+  var qbuf = null;
   function initGL() {
     if (!gc) return;
-    try { gl = gc.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: true, powerPreference: 'low-power' }); } catch (e) { gl = null; }
+    try { gl = gc.getContext('webgl', { alpha: true, antialias: true, depth: true, premultipliedAlpha: true, powerPreference: 'default' }); } catch (e) { gl = null; }
     if (!gl) return;
-    function sh(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
-    try {
-      prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
-      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link');
-    } catch (e) { if (window.console) console.warn('globe GL', e); gl = null; return; }
-    gl.useProgram(prog);
-    var b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    var a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-    ['tc', 'tr', 'c', 'R', 'l0', 'p0', 't', 'k', 'g'].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
-    gl.uniform1i(U.tc, 0); gl.uniform1i(U.tr, 1);
+    try { qp = compile(QVS, QFS); } catch (e) { if (window.console) console.warn('globe GL', e); gl = null; return; }
+    try { mp = compile(MVS, MFS); } catch (e) { if (window.console) console.warn('globe relief', e); mp = null; }
+    qbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qbuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    ['tc', 'tr', 'c', 'R', 'l0', 'p0', 't', 'k', 'g', 'lt', 'md'].forEach(function (n) { U[n] = gl.getUniformLocation(qp, n); });
+    if (mp) ['tc', 'tr', 'c', 'vp', 'R', 'l0', 'p0', 't', 'k', 'g', 'lt', 'ex', 'Rf'].forEach(function (n) { MU[n] = gl.getUniformLocation(mp, n); });
+    gl.useProgram(qp); gl.uniform1i(U.tc, 0); gl.uniform1i(U.tr, 1);
+    if (mp) { gl.useProgram(mp); gl.uniform1i(MU.tc, 0); gl.uniform1i(MU.tr, 1); }
     [['tex/earth-color.jpg', 0], ['tex/earth-relief.jpg', 1]].forEach(function (s) {
       var img = new Image();
       img.onload = function () {
         if (!gl) return; var tx = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + s[1]); gl.bindTexture(gl.TEXTURE_2D, tx);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        if (s[1] === 1 && mp) try { buildMesh(img); } catch (e) { if (window.console) console.warn('globe mesh', e); mesh = null; }
         texOk++; if (texOk === 2) { document.body.classList.add('globe-gl'); dirty = true; kick(); }
       };
       img.onerror = function () { gl = null; document.body.classList.remove('globe-gl'); dirty = true; kick(); };
       img.src = s[0];
     });
   }
+  /* Sphère 288 × 144 segments ; altitude lue sur une copie réduite du relief (déjà lissée par la réduction) */
+  function buildMesh(img) {
+    var SW = 512, SH = 256, cvs = document.createElement('canvas'); cvs.width = SW; cvs.height = SH;
+    var x2 = cvs.getContext('2d'); x2.drawImage(img, 0, 0, SW, SH); hgtData = x2.getImageData(0, 0, SW, SH).data;
+    var NX = 288, NY = 144, v = new Float32Array((NX + 1) * (NY + 1) * 3), i = 0, x, y;
+    for (y = 0; y <= NY; y++) {
+      var lat = Math.PI / 2 - Math.PI * y / NY, py = Math.min(SH - 1, Math.round(y / NY * (SH - 1)));
+      for (x = 0; x <= NX; x++) {
+        var lon = -Math.PI + 2 * Math.PI * x / NX, pxx = Math.min(SW - 1, Math.round(x / NX * (SW - 1)));
+        v[i++] = lon; v[i++] = lat; v[i++] = hgtData[(py * SW + pxx) * 4] / 255;
+      }
+    }
+    var idx = new Uint16Array(NX * NY * 6), j = 0;
+    for (y = 0; y < NY; y++) for (x = 0; x < NX; x++) {
+      var a0 = y * (NX + 1) + x, b0 = a0 + NX + 1;
+      idx[j++] = a0; idx[j++] = b0; idx[j++] = a0 + 1; idx[j++] = a0 + 1; idx[j++] = b0; idx[j++] = b0 + 1;
+    }
+    var vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+    var ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    mesh = { vb: vb, ib: ib, n: idx.length };
+  }
   function glReady() { return gl && texOk === 2; }
+  /* Relief exagéré à l'échelle du globe, aplati en zoomant (au sol il fausserait la position des repères) */
+  function relief() { return 0.045 * (1 - Math.min(1, Math.max(0, (cur.k - 1.1) / 4.5))); }
   function drawGL(now) {
-    var t = proj.translate(), s = proj.scale(), r = proj.rotate();
-    gl.viewport(0, 0, gc.width, gc.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.uniform2f(U.c, t[0] * GDPR, gc.height - t[1] * GDPR); gl.uniform1f(U.R, s * GDPR);
-    gl.uniform1f(U.l0, r[0] * Math.PI / 180); gl.uniform1f(U.p0, r[1] * Math.PI / 180);
-    gl.uniform1f(U.t, (now / 1000) % 1000); gl.uniform1f(U.k, cur.k); gl.uniform1f(U.g, glow);
+    var t = proj.translate(), s = proj.scale(), r = proj.rotate(), cx = t[0] * GDPR, cyy = gc.height - t[1] * GDPR, R = s * GDPR, tt = (now / 1000) % 1000;
+    if (ltT) { var e = Math.min(1, (now - ltT.t0) / ltT.ms); lt = ltT.a + (ltT.b - ltT.a) * (e * e * (3 - 2 * e)); if (e >= 1) ltT = null; }
+    gl.viewport(0, 0, gc.width, gc.height); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    var useMesh = mesh && mp && cur.k < 10;
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(qp); gl.bindBuffer(gl.ARRAY_BUFFER, qbuf);
+    var qa = gl.getAttribLocation(qp, 'a'); gl.enableVertexAttribArray(qa); gl.vertexAttribPointer(qa, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform2f(U.c, cx, cyy); gl.uniform1f(U.R, R); gl.uniform1f(U.l0, r[0] * Math.PI / 180); gl.uniform1f(U.p0, r[1] * Math.PI / 180);
+    gl.uniform1f(U.t, tt); gl.uniform1f(U.k, cur.k); gl.uniform1f(U.g, glow); gl.uniform1f(U.lt, lt); gl.uniform1f(U.md, useMesh ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (!useMesh) return;
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
+    gl.useProgram(mp); gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ib);
+    var ma = gl.getAttribLocation(mp, 'a'); gl.enableVertexAttribArray(ma); gl.vertexAttribPointer(ma, 3, gl.FLOAT, false, 0, 0);
+    gl.uniform2f(MU.c, cx, cyy); gl.uniform2f(MU.vp, gc.width, gc.height); gl.uniform1f(MU.R, R);
+    gl.uniform1f(MU.l0, r[0] * Math.PI / 180); gl.uniform1f(MU.p0, r[1] * Math.PI / 180);
+    gl.uniform1f(MU.t, tt); gl.uniform1f(MU.k, cur.k); gl.uniform1f(MU.g, glow); gl.uniform1f(MU.lt, lt); gl.uniform1f(MU.ex, relief()); gl.uniform1f(MU.Rf, R);
+    gl.drawElements(gl.TRIANGLES, mesh.n, gl.UNSIGNED_SHORT, 0);
   }
 
   function size() {
@@ -331,6 +409,7 @@
       if (cur.k < 4 && !reduce) go(at(z.lon, z.lat, 1.5, .3), 650, function () { go(at(z.lon, z.lat, k, .12), 1050); });
       else go(at(z.lon, z.lat, k, .12), 1200);
     },
+    lights: function (a, b, ms) { if (reduce || !ms) { lt = b; ltT = null; } else ltT = { a: a, b: b, ms: ms, t0: performance.now() }; kick(); },
     home: function () { focusP = null; focusRoute = ''; document.body.classList.remove('globe-front'); if (full) return; mode = 'home'; go(HOME(), 1100); },
     intro: function () { cur = { r: [-60, -5], k: .3, y: .42 }; dirty = true; mode = 'intro'; go(at(15, 5, .45, .42), 1400, function () { go(HOME(), 1500, function () { mode = 'home'; }); }); }
   };

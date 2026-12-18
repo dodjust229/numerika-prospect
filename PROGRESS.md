@@ -101,3 +101,12 @@
 ### Tests
 - OK (local, wrangler + 3 appareils simulés jsdom) : 28 tests de synchro et d'écrans, 27 tests du parcours e-mail, 10 tests sans e-mail (changer le mot de passe, connexion PC, refus propres).
 - Non testé : vrai téléphone et vrai PC, envoi réel d'e-mails (Brevo pas encore ouvert), rendu visuel à l'œil (pas de navigateur dans l'environnement).
+
+## v16, étape 1 (18/12/2026) — cache `numerika-prospect-v16`
+Demande de Kevin : sa liste « V13 » (appelée v16), sans assistant IA.
+- Connexion obligatoire : sans compte connecté sur l'appareil, seul l'écran de connexion s'affiche (aucune fiche, aucun point sur le globe, menu masqué). Les données du téléphone restent intactes derrière. Une fois connecté, la session reste ouverte même hors ligne.
+- Animation d'ouverture : à la première ouverture du jour ou après 3 h sans activité. Globe dans le noir, éclairage qui s'allume, rotation, points des prospects, message motivant (12 phrases, sans répétition), bouton « ACCÉDER À MON ESPACE » (→ Aujourd'hui), bouton « Passer ». Réduction des animations respectée.
+- Globe : maillage 288×144 déplacé par l'altitude (relief exagéré, visible sur le bord), ombrage du relief au pixel, occlusion, lumière qui tourne lentement, océan spéculaire, atmosphère. Même projection que d3 : repères, frontières, plongée et couleurs de statut inchangés. Au très fort zoom, retour au rendu exact (lancer de rayon). Pas de Three.js : WebGL direct, plus léger sur Android (aucun fichier en plus à télécharger).
+- Tests : shaders compilés et rendus en image (Mesa, 3 niveaux de zoom) ; 13 tests jsdom (écran de connexion sur chaque onglet, session hors ligne, animation, bouton, une fois par jour).
+- Non testé : vrai téléphone et vrai PC, fluidité réelle sur Android.
+- Reste (étapes suivantes) : paliers d'objectifs, file active, Scoring, catalogue, fiches clients, commissions 40/60, comptes commerciaux et vue admin, navigation pays → région.

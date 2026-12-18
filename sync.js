@@ -455,6 +455,7 @@
   window.NPSync = {
     tracked, entry, start, schedule, card, privacy, bindSettings, homeLine, status, actions,
     get signedIn() { return !!st.session; },
+    get enabled() { return !!api(); },
     _state: st, syncNow
   };
 })();
