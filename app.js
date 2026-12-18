@@ -757,6 +757,7 @@ function openProspect(id) {
     ${(p.phones || []).map(n => `<div class="phone-line"><b>${fmtPhone(n)}</b><div class="acts">
       <a class="a-call" href="${telHref(n)}" data-calling="${p.id}" data-phone="${esc(n)}" aria-label="Appeler">📞</a>
       ${p.whatsapp && phoneKey(p.whatsapp) === phoneKey(n) ? `<a class="a-wa" href="${waHref(p.whatsapp)}" target="_blank" rel="noopener" aria-label="WhatsApp confirmé">💬</a>` : ''}</div></div>`).join('') || '<div class="note" style="margin-top:8px">Aucun numéro enregistré.</div>'}
+    ${p.whatsapp && !(p.phones || []).some(n => phoneKey(n) === phoneKey(p.whatsapp)) ? `<div class="phone-line"><b>WhatsApp · ${fmtPhone(p.whatsapp)}</b><div class="acts"><a class="a-wa" href="${waHref(p.whatsapp)}" target="_blank" rel="noopener" aria-label="Ouvrir WhatsApp confirmé">💬</a></div></div>` : ''}
     <button class="btn primary block" style="margin-top:12px;padding:16px" data-log="${p.id}">✍ Noter un appel</button>
     <div class="grid2" style="margin-top:8px">
       <button class="btn" id="btnVcf1">👤 Ajouter aux contacts</button>
@@ -942,8 +943,8 @@ const HEADER_MAP = {
   nom: 'name', entreprise: 'name', nomentreprise: 'name', societe: 'name', name: 'name', nomdelentreprise: 'name',
   domaine: 'domain', secteur: 'domain', domain: 'domain',
   categorie: 'category', category: 'category', souscategorie: 'category', soussecteur: 'category', specialite: 'category', activiteprecise: 'category',
-  telephone: 'phones', telephones: 'phones', telephoneouwhatsapp: 'phones', tel: 'phones', numerodetelephone: 'phones', phone: 'phones', contact: 'phones',
-  whatsapp: 'whatsapp', numerowhatsapp: 'whatsapp', whatsappconfirme: 'whatsapp',
+  telephone: 'phones', telephones: 'phones', telephoneouwhatsapp: 'phones', telephoneprincipal: 'phones', numeroprincipal: 'phones', telephone1: 'phones', mobile: 'phones', portable: 'phones', tel: 'phones', numerodetelephone: 'phones', phone: 'phones', contact: 'phones',
+  whatsapp: 'whatsapp', numerowhatsapp: 'whatsapp', whatsappconfirme: 'whatsapp', numerowhatsappconfirme: 'whatsapp',
   ville: 'city', paysetville: 'city', quartier: 'city', adresse: 'city', localisation: 'city',
   siteweb: 'website', site: 'website', website: 'website',
   priorite: 'priority', probleme: 'problem', problemeidentifie: 'problem',
