@@ -12,7 +12,7 @@
   /* Liaisons décoratives (effet électrique) : capitales voisines, pas des données */
   var LINKS = [[1.2228, 6.1319], [3.3792, 6.5244], [-0.1870, 5.6037], [2.1098, 13.5116], [-1.5197, 12.3714], [-4.0083, 5.3600], [7.4951, 9.0579]];
   var W = 0, H = 0, M = 0, DPR = 1, cur = { r: [-60, -5], k: 0.3, y: 0.42 }, dirty = true, pins = [], drawn = [], focusP = null, onPin = null, tw = null, mode = 'home';
-  var HOME = function () { return { r: [-2.3, -7.6], k: 1.15, y: 0.27 }; };
+  var HOME = function () { return { r: [-2.3, -7.6], k: 0.52, y: 0.23 }; };
   function setProj(v) { proj.rotate([v.r[0], v.r[1], 0]).scale(v.k * M).translate([W / 2, v.y * H]); }
   function size() {
     DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight; M = Math.min(W, H);
@@ -108,7 +108,7 @@
     if (!d || d.moved >= 5) return; var hit = null, best = 26;
     drawn.forEach(function (g) { var dd = Math.hypot(g.x - e.clientX, g.y - e.clientY); if (dd < best) { best = dd; hit = g; } });
     if (!hit) return;
-    if (hit.items.length > 1) { var p = proj.invert([hit.x, hit.y]); mode = 'free'; go(at(p[0], p[1], Math.min(140, cur.k * 5), .4), 900); }
+    if (hit.items.length > 1) { var p = proj.invert([hit.x, hit.y]); mode = 'free'; go(at(p[0], p[1], Math.min(140, cur.k * 5), cur.y), 900); }
     else if (onPin) onPin(hit.items[0].label);
   }
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', function (e) { delete ptrs[e.pointerId]; drag = null; });

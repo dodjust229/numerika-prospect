@@ -242,7 +242,7 @@ function viewHome() {
   const next = h.rdvs[0];
   const tile = (k, n, label, sub, tone = '') => `<button class="h-tile ${tone}" data-hw="${k}"><b>${n}</b><span>${label}</span><small>${sub}</small></button>`;
   return `<section class="home">
-    <div class="globe-stage" aria-hidden="true"><span>Glissez pour tourner le globe · touchez un repère</span></div>
+    <div class="globe-stage" role="img" aria-label="Globe interactif"><span>Glissez pour tourner le globe · touchez un repère</span></div>
     <div class="h-intro">
       <div class="h-date">${now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <h1 class="h-hello">${hello}</h1>
