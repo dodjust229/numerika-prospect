@@ -1,4 +1,4 @@
-const CACHE = 'numerika-prospect-v16';
+const CACHE = 'numerika-prospect-v17';
 const SHELL = ['./', './index.html', './app.css', './i18n-en.js', './prefs.js', './fonts/jakarta-latin.woff2', './fonts/jakarta-latin-ext.woff2', './sync.js', './app.js', './globe.js', './tex/earth-color.jpg', './tex/earth-relief.jpg', './vendor/d3-array.min.js', './vendor/d3-geo.min.js', './vendor/geo.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './modele-import-prospects.csv'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

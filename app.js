@@ -34,6 +34,12 @@ const OUTCOMES = [
 // Entrée de journal « statut changé à la main » : pas un appel, mais garde l'historique.
 const isCall = c => c.outcome !== 'note' && c.outcome !== 'statut';
 const OUT = Object.fromEntries(OUTCOMES.map(o => [o.k, o]));
+// Objectif du jour : 5 paliers seulement. L'objectif de chaque journée est gardé à part (goalHist),
+// changer celui d'aujourd'hui ne touche pas aux journées précédentes.
+const GOALS = [20, 50, 80, 100, 110];
+const snapGoal = n => GOALS.reduce((b, g) => Math.abs(g - n) < Math.abs(b - n) ? g : b, GOALS[0]);
+const goalFor = day => snapGoal((S.goalHist || {})[day] || S.dailyGoal || 20);
+const goalToday = () => goalFor(dayKey(new Date()));
 OUT.statut = { k: 'statut', label: 'Statut changé à la main', status: null };
 const CHANNELS = { sortant: "J'ai appelé", entrant: "Il m'a rappelé", whatsapp: 'WhatsApp' };
 const CH_LABEL = { ...CHANNELS, manuel: 'Modifié à la main' };
@@ -102,7 +108,8 @@ async function loadAll() {
   if (m.domains) S.domains = m.domains;
   S.seq = m.seq || S.prospects.reduce((a, p) => Math.max(a, p.num || 0), 0);
   S.lastBackup = m.lastBackup || null;
-  if (m.dailyGoal) S.dailyGoal = m.dailyGoal;
+  if (m.dailyGoal) S.dailyGoal = snapGoal(m.dailyGoal);
+  S.goalHist = m.goalHist || {};
   S.bossPhone = m.bossPhone || '';
   if (m.listFilters) LIST_KEYS.forEach(k => { if (m.listFilters[k] !== undefined) S[k] = m.listFilters[k]; });
   // Prénom : un téléphone qui avait déjà des données (avant ce champ) est celui de Kevin ; un téléphone neuf reste sans prénom.
@@ -286,6 +293,14 @@ function playIntro() {
   el.addEventListener('click', e => { const b = e.target.closest('[data-intro]'); if (b) end(b.dataset.intro === 'go' ? 'today' : 'home'); });
 }
 document.addEventListener('pointerdown', markActive, { passive: true });
+// Un rappel revient dans la file à son heure, même si l'écran reste ouvert.
+let dueSeen = -1;
+setInterval(() => {
+  if (document.hidden || isLocked() || introOn) return;
+  const now = new Date(), n = S.prospects.filter(p => p.nextAt && p.nextType !== 'rdv' && !CLOSED.includes(p.status) && new Date(p.nextAt) < now).length;
+  if (dueSeen >= 0 && n !== dueSeen && ['today', 'home'].includes(S.tab) && $('#sheet').classList.contains('hidden')) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+  dueSeen = n;
+}, 60000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { markActive(); return; }
   if (!isLocked() && introDue() && $('#sheet').classList.contains('hidden')) { S.tab = 'home'; render(); playIntro(); }
@@ -349,7 +364,7 @@ function homeData() {
   return { callbacks, rdvs, todo, callsToday, late, week, days, perDay };
 }
 function homeGreeting(h) {
-  const n = S.userName ? `, ${esc(S.userName)}` : '', goal = S.dailyGoal || 20, c = h.callsToday, hr = new Date().getHours();
+  const n = S.userName ? `, ${esc(S.userName)}` : '', goal = goalToday(), c = h.callsToday, hr = new Date().getHours();
   if (h.late) return h.late > 1 ? `${h.late} rappels vous attendent${n}. On s'y met ?` : `Un rappel vous attend${n}. On s'y met ?`;
   if (c >= goal) return `Objectif atteint${n} ! Chaque appel en plus est un bonus.`;
   if (c > 0) return `Déjà ${c} appel${c > 1 ? 's' : ''}${n}. Plus que ${goal - c} pour l'objectif.`;
@@ -358,7 +373,7 @@ function homeGreeting(h) {
   return `Bonsoir${n}. On prépare les appels de demain ?`;
 }
 function viewHome() {
-  const h = homeData(), now = new Date(), I = NPPrefs.icon, goal = S.dailyGoal || 20;
+  const h = homeData(), now = new Date(), I = NPPrefs.icon, goal = goalToday();
   const max = Math.max(1, ...h.perDay), pct = Math.min(100, Math.round(h.callsToday / goal * 100));
   const next = h.rdvs[0];
   const tile = (k, ic, n, label, sub, tone = '') => `<button class="h-tile ${tone}" data-hw="${k}"><span class="h-ic">${I(ic)}</span><b>${n}</b><span>${label}</span><small>${sub}</small></button>`;
@@ -463,37 +478,45 @@ function viewToday() {
   if (S.todayDomain !== 'Tous' && !allDoms.includes(S.todayDomain)) S.todayDomain = 'Tous';
   const inDom = p => S.todayDomain === 'Tous' || p.domain === S.todayDomain;
   const late = lateAll.filter(inDom), todayCb = todayCbAll.filter(inDom), soon = soonAll.filter(inDom), rdvs = rdvsAll.filter(inDom);
-  const due = [...late, ...todayCb];
+  const due = late; // rappels arrivés à échéance : ils reviennent dans la file
   const freshDom = fresh.filter(inDom);
-  const goal = S.dailyGoal || 20;
-  const slots = Math.max(0, goal - callsToday - due.length);
-  const todo = freshDom.slice(0, slots);
+  const goal = goalToday();
+  const queue = [...due, ...freshDom];
+  const left = Math.max(0, goal - callsToday);
   const pct = Math.min(100, Math.round(callsToday / goal * 100));
-  const noteBtn = p => `<button class="chip sm" data-log="${p.id}">✍ Noter</button>`;
+  const prev = S.lastQueue; S.lastQueue = queue.length;
+  const noteBtn = p => `<button class="chip sm" data-log="${p.id}">✍ Noter le résultat</button>`;
   const sec = (title, arr, empty) => `<h2>${title}<span class="count">${arr.length}</span></h2>` +
     (arr.length ? `<div class="list">${arr.map(p => prospectCard(p)).join('')}</div>` : `<div class="empty">${empty}</div>`);
+  const next = queue[0], nextPhone = next && (next.phones || [])[0];
+  const SHOW = 25;
   return `<div class="card hero">
       <div class="sub">${hello} · ${now.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-      <div class="big">${callsToday} / ${goal} appels aujourd'hui</div>
+      <div class="q-head"><div class="q-count${prev != null && prev !== queue.length ? ' bump' : ''}"><b>${queue.length}</b><small>prospect${queue.length > 1 ? 's' : ''} à traiter</small></div>
+        <div class="q-goal"><b>${callsToday} / ${goal}</b><small>${callsToday >= goal ? 'objectif atteint' : left + ' appel' + (left > 1 ? 's' : '') + ' restant' + (left > 1 ? 's' : '')} · ${pct} %</small></div></div>
       <div class="goalbar"><i style="width:${pct}%"></i></div>
-      <div class="sub">${due.length ? due.length + ' rappel' + (due.length > 1 ? 's' : '') + ' à faire · ' : ''}${rdvs.length ? rdvs.length + ' rendez-vous à venir · ' : ''}${fresh.length} prospect${fresh.length > 1 ? 's' : ''} pas encore appelé${fresh.length > 1 ? 's' : ''}</div>
+      <div class="goal-pick" role="group" aria-label="Objectif du jour"><span>Objectif du jour</span>${GOALS.map(g => `<button class="${g === goal ? 'on' : ''}" data-goal="${g}">${g}</button>`).join('')}</div>
       <div class="kpis">
         <div class="kpi"><b>${callsToday}</b><small>Appels du jour</small></div>
-        <div class="kpi"><b style="color:var(--red)">${late.length}</b><small>En retard</small></div>
+        <div class="kpi"><b style="color:var(--red)">${late.length}</b><small>Rappels dus</small></div>
         <div class="kpi"><b style="color:var(--violet)">${rdvs.length}</b><small>RDV</small></div>
         <div class="kpi"><b style="color:var(--teal)">${hot}</b><small>Chauds</small></div>
       </div>
-      <div class="goalset"><label for="todayGoal">Objectif du jour</label>
-        <select id="todayGoal">${[10, 15, 20, 25, 30, 40, 50].map(n => `<option value="${n}" ${n === goal ? 'selected' : ''}>${n} appels</option>`).join('')}</select></div>
     </div>
-    <h2>À appeler aujourd'hui<span class="count">${due.length + todo.length}</span></h2>
     ${allDoms.length > 1 ? `<div class="chips">${['Tous', ...allDoms].map(d => `<button class="chip sm ${S.todayDomain === d ? 'on' : ''}" data-tdom="${esc(d)}">${esc(d)}${d === 'Tous' ? '' : ' · ' + S.prospects.filter(p => p.domain === d).length}</button>`).join('')}</div>` : ''}
-    ${due.length + todo.length ? `<div class="list">
-      ${late.map(p => prospectCard(p, noteBtn(p))).join('')}
-      ${todayCb.map(p => prospectCard(p, noteBtn(p))).join('')}
-      ${todo.map(p => prospectCard(p, `${p.priority ? `<span class="badge b-nouveau">Priorité ${esc(p.priority)}</span>` : ''}${noteBtn(p)}`)).join('')}
-    </div>` : `<div class="empty">${freshDom.length ? `Objectif du jour atteint : ${callsToday} appel${callsToday > 1 ? 's' : ''} noté${callsToday > 1 ? 's' : ''}.` : 'Tous tes prospects ont été appelés au moins une fois.'}</div>`}
-    ${freshDom.length > todo.length ? `<button class="btn block ghost" style="margin-top:10px" data-goto="list" data-status="nouveau">Voir les ${freshDom.length} pas encore appelés</button>` : ''}
+    ${next ? `<div class="card q-next">
+        <div class="q-lbl">${due.includes(next) ? 'Rappel à faire' : 'Prochain prospect'}</div>
+        <div class="q-name" data-open="${next.id}">${esc(next.name)}</div>
+        <div class="meta">${esc(next.domain)}${next.city ? ' · ' + esc(next.city) : ''}${next.nextAt && due.includes(next) ? ' · prévu ' + fmtWhen(next.nextAt) : ''}</div>
+        ${next.lastSummary ? `<div class="last">${esc(next.lastSummary)}</div>` : ''}
+        <div class="q-actions">
+          ${nextPhone ? `<a class="q-call" href="${telHref(nextPhone)}" data-calling="${next.id}" data-phone="${esc(nextPhone)}">${NPPrefs.icon('phone')}<span>Appeler ${fmtPhone(nextPhone)}</span></a>` : '<span class="meta">Aucun numéro</span>'}
+          <button class="q-note" data-log="${next.id}">Noter le résultat</button>
+        </div></div>` : `<div class="empty">${freshDom.length + due.length ? '' : 'File vide : tous tes prospects ont été traités. Les rappels reviendront ici à leur heure.'}</div>`}
+    ${queue.length > 1 ? `<h2>File d'appels<span class="count">${queue.length - 1}</span></h2>
+      <div class="list">${queue.slice(1, SHOW + 1).map(p => prospectCard(p, `${due.includes(p) ? '' : p.priority ? `<span class="badge b-nouveau">Priorité ${esc(p.priority)}</span>` : ''}${noteBtn(p)}`)).join('')}</div>
+      ${queue.length - 1 > SHOW ? `<button class="btn block ghost" style="margin-top:10px" data-goto="list" data-status="nouveau">Voir les ${queue.length - 1} prospects de la file</button>` : ''}` : ''}
+    ${todayCb.length ? sec("Rappels plus tard aujourd'hui", todayCb, '') : ''}
     ${sec('Rendez-vous', rdvs, 'Aucun rendez-vous programmé.')}
     ${soon.length ? sec('Rappels des prochains jours', soon.slice(0, 10), '') : ''}`;
 }
@@ -739,7 +762,10 @@ function bindView() {
   const v = $('#view');
   const lq = $('#listQ', v);
   if (lq) lq.oninput = e => { S.listQuery = e.target.value; saveFilters(); const pos = e.target.selectionStart; render(); const n = $('#listQ'); n.focus(); n.setSelectionRange(pos, pos); };
-  const tg = $('#todayGoal', v); if (tg) tg.onchange = async e => { S.dailyGoal = +e.target.value; await saveMeta('dailyGoal', S.dailyGoal); render(); };
+  v.querySelectorAll('[data-goal]').forEach(b => b.onclick = async () => {
+    const g = snapGoal(+b.dataset.goal); S.dailyGoal = g; S.goalHist = Object.assign({}, S.goalHist, { [dayKey(new Date())]: g });
+    await saveMeta('goalHist', S.goalHist); await saveMeta('dailyGoal', g); render();
+  });
   const fmap = { listSort: 'listSort', fDom: 'listDomain', fSt: 'listStatus', fCity: 'listCity', fPrio: 'listPrio', fPer: 'listPeriod' };
   Object.entries(fmap).forEach(([id, key]) => { const el = $('#' + id, v); if (el) el.onchange = e => { S[key] = e.target.value; saveFilters(); render(); }; });
   ['spFrom', 'spTo'].forEach(id => { const el = $('#' + id, v); if (el) el.onchange = e => { S[id === 'spFrom' ? 'statFrom' : 'statTo'] = e.target.value; render(); }; });

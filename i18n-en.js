@@ -94,6 +94,11 @@ window.NP_EN = {
   'Derrière chaque numéro, une entreprise qui a besoin de vous.': 'Behind every number is a business that needs you.',
   'Petits appels, grands résultats. On commence ?': 'Small calls, big results. Shall we start?',
   "Votre prochain client n'attend qu'un coup de fil.": 'Your next client is just one call away.',
+  // v16 étape 2 : file d'appels
+  'prospects à traiter': 'prospects to handle', 'prospect à traiter': 'prospect to handle', 'objectif atteint': 'goal reached', 'Rappels dus': 'Callbacks due',
+  'Rappel à faire': 'Callback due', 'Prochain prospect': 'Next prospect', 'Noter le résultat': 'Log the result', '✍ Noter le résultat': '✍ Log the result',
+  "File d'appels": 'Call queue', "Rappels plus tard aujourd'hui": 'Callbacks later today',
+  'File vide : tous tes prospects ont été traités. Les rappels reviendront ici à leur heure.': 'Queue empty: every prospect has been handled. Callbacks will come back here on time.',
 };
 window.NP_EN_RX = [
   ['(\\d+) rappels vous attendent, (.+)\\. On s\'y met \\?', '$1 callbacks are waiting for you, $2. Shall we?'],

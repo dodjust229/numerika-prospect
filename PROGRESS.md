@@ -110,3 +110,11 @@ Demande de Kevin : sa liste « V13 » (appelée v16), sans assistant IA.
 - Tests : shaders compilés et rendus en image (Mesa, 3 niveaux de zoom) ; 13 tests jsdom (écran de connexion sur chaque onglet, session hors ligne, animation, bouton, une fois par jour).
 - Non testé : vrai téléphone et vrai PC, fluidité réelle sur Android.
 - Reste (étapes suivantes) : paliers d'objectifs, file active, Scoring, catalogue, fiches clients, commissions 40/60, comptes commerciaux et vue admin, navigation pays → région.
+
+## v16, étape 2 (18/12/2026) — cache `numerika-prospect-v17`
+- Objectif du jour : 5 paliers seulement (20, 50, 80, 100, 110), boutons dans « Aujourd'hui ». Objectif gardé jour par jour (meta `goalHist`, synchronisée) : changer celui du jour ne touche pas aux jours passés. Anciens objectifs ramenés au palier le plus proche (15 → 20, 40 → 50).
+- Appels faits, restants, pourcentage, objectif atteint : affichés en haut de « Aujourd'hui ».
+- File active : compteur « N prospects à traiter » = rappels arrivés à échéance + prospects jamais appelés. Après un résultat noté, le prospect quitte la file et rejoint son statut ; le compteur baisse (19 → 18). Un rappel programmé plus tard reste hors de la file (« Rappels plus tard aujourd'hui ») et y revient à son heure, même écran ouvert (vérification chaque minute).
+- Carte « Prochain prospect » : bouton « Appeler » qui ouvre le téléphone avec le numéro (+229), puis « Noter le résultat ». Aucun résultat deviné automatiquement.
+- Tests : 16 tests jsdom (19 → 18 → 17, rappel plus tard puis échu, 5 paliers, historique, conversion des anciens objectifs) + 13 tests de l'étape 1 toujours bons.
+- Non testé : vrai téléphone.
