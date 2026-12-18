@@ -79,3 +79,25 @@
 - Écran : bouton d'état sur l'accueil (vert synchronisé / orange en attente / rouge erreur), carte « Compte et synchronisation » en tête de Données.
 - Testé (local : wrangler dev + 3 appareils simulés jsdom/fake-indexeddb, données de test seulement) : 28 contrôles OK (inscription, 2e inscription refusée, sauvegarde avant envoi, données locales intactes, réception sur B, appel B→A, renommage, conflit, journaux cumulés, suppression, numéros uniques, domaines, déconnexion, choix « garder seulement le compte », Tout effacer propagé). En ligne : Worker répond (/api/open → inscriptions ouvertes).
 - Non testé : de bout en bout sur le serveur en ligne avec un compte (le premier compte doit être celui de Kevin, créé par lui), vrai téléphone, appli installée.
+
+## Lot 2, phase 2 (18/12/2026) — v15 (cache `numerika-prospect-v15`)
+
+### Pourquoi le PC refusait le mot de passe
+- Vérifié dans D1 par des comptages seulement (aucune donnée ni mot de passe lus) : un seul compte, bon e-mail, 3 échecs avec ce même e-mail. Le mot de passe tapé sur le PC n'est donc pas celui du téléphone (souvent un mot de passe proposé et enregistré par Chrome sur Android).
+- Correctifs : œil pour afficher le mot de passe ; Réglages › Changer le mot de passe sur l'appareil déjà connecté, sans l'ancien tant que l'envoi d'e-mails n'est pas activé.
+
+### Serveur (Worker v15)
+- Codes à 6 chiffres par e-mail (hachés, 15 min, 5 essais, 1 code / 40 s par usage, 8 / heure) : confirmation de l'adresse, mot de passe oublié, code de connexion sur un nouvel appareil (deux étapes, réglable).
+- Changer le mot de passe, appareils connectés (liste, déconnexion), supprimer le compte (mot de passe demandé).
+- E-mails : Brevo (ou Resend). Inactifs tant que le secret `BREVO_API_KEY` et la variable `MAIL_FROM` ne sont pas posés. `MAIL_DEV` = tests locaux uniquement.
+- Migration D1 `migrations-002.sql` appliquée en prod (ajouts seulement), point de restauration D1 pris juste avant ; 73 fiches / 22 appels / 4 réglages identiques avant et après.
+
+### App
+- Onglet Réglages (bouton engrenage) : Compte, Apparence (thème sombre / clair / auto, langue français / anglais), Confidentialité et sécurité, Mon profil.
+- Design : palette cyan / violet assortie au globe (fini noir et or), police Plus Jakarta Sans (fichiers locaux), icônes SVG, nouvelles icônes d'app.
+- Accueil : phrase d'accueil selon l'heure et l'avancement, objectif du jour, salutation en haut à gauche sur PC (hors du globe), chiffres en widgets à droite, grande barre « Accéder à mon espace », textes « Données sur cet appareil / pas synchronisé » supprimés.
+- Fusion avec les commits de main (marqueurs colorés par statut, import) sans rien défaire.
+
+### Tests
+- OK (local, wrangler + 3 appareils simulés jsdom) : 28 tests de synchro et d'écrans, 27 tests du parcours e-mail, 10 tests sans e-mail (changer le mot de passe, connexion PC, refus propres).
+- Non testé : vrai téléphone et vrai PC, envoi réel d'e-mails (Brevo pas encore ouvert), rendu visuel à l'œil (pas de navigateur dans l'environnement).
