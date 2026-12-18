@@ -118,8 +118,8 @@
   window.NPGlobe = {
     setPins: function (list) { pins = (list || []).filter(function (p) { return p.lat != null; }); kick(); },
     onPin: function (fn) { onPin = fn; },
-    focus: function (z) { if (!z || z.lat == null) { focusP = null; return; } focusP = [z.lon, z.lat]; mode = 'focus'; go(at(z.lon, z.lat, z.exact ? 70 : 45, .12), 1300); },
-    home: function () { focusP = null; mode = 'home'; go(HOME(), 1100); },
+    focus: function (z) { if (!z || z.lat == null) { focusP = null; return; } focusP = [z.lon, z.lat]; mode = 'focus'; document.body.classList.add('globe-front'); go(at(z.lon, z.lat, z.exact ? 70 : 45, .12), 1300); },
+    home: function () { focusP = null; document.body.classList.remove('globe-front'); mode = 'home'; go(HOME(), 1100); },
     intro: function () { cur = { r: [-60, -5], k: .3, y: .42 }; dirty = true; mode = 'intro'; go(at(15, 5, .45, .42), 1400, function () { go(HOME(), 1500, function () { mode = 'home'; }); }); }
   };
   size(); NPGlobe.intro();

@@ -239,3 +239,4 @@ body.no-globe .globe-stage{display:none}
 .zone-line i{width:8px;height:8px;border-radius:50%;background:#7fe9ff;box-shadow:0 0 10px #7fe9ff}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 @media (prefers-reduced-motion:reduce){.globe-stage span{display:none}}
+body.globe-front #globe{z-index:2}
