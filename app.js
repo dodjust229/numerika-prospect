@@ -8,7 +8,7 @@ const STATUS = {
   pasjoint:     { label: 'Sans réponse',           cls: 'b-gray',   g: 'traiter' },
   rappeler:     { label: 'À rappeler',             cls: 'b-gray',   g: 'traiter' },
   invalide:     { label: 'Numéro invalide',        cls: 'b-gray',   g: 'traiter' },
-  interesse:    { label: 'Prospect chaud',         cls: 'b-yellow', g: 'chaud' },
+  interesse:    { label: 'Prospect chaud',         cls: 'b-green',  g: 'chaud' },
   grille:       { label: 'Chaud · grille envoyée', cls: 'b-yellow', g: 'chaud' },
   rdv:          { label: 'Rendez-vous',            cls: 'b-blue',   g: 'rdv' },
   client:       { label: 'Client converti',        cls: 'b-green',  g: 'converti' },
@@ -227,11 +227,13 @@ function render() {
 function prospectCard(p, extra = '') {
   const last = p.lastSummary ? esc(p.lastSummary) : (p.problem ? esc(p.problem) : '');
   const due = p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : '';
+  const phone = (p.phones || [])[0];
   return `<div class="card pros" data-open="${p.id}">
     <div class="num">${p.num}</div>
     <div class="main">
       <div class="name">${esc(p.name)}</div>
-      <div class="meta">${esc(p.domain)}${p.city ? ' · ' + esc(p.city) : ''}${p.phones && p.phones[0] ? ' · ' + fmtPhone(p.phones[0]) : ''}</div>
+      <div class="meta">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div>
+      ${phone ? `<div class="meta" style="margin-top:5px"><a class="a-call" style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:9px;text-decoration:none;font-weight:700" href="${telHref(phone)}" data-calling="${p.id}" data-phone="${esc(phone)}" aria-label="Appeler ${esc(p.name)}">📞 ${fmtPhone(phone)}</a></div>` : '<div class="meta">Aucun numéro</div>'}
       <div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${badge(p.status)} ${due}${extra}</div>
       ${last ? `<div class="last">${last}</div>` : ''}
     </div></div>`;
@@ -334,6 +336,9 @@ const ZONES = [
   ['porto novo', 'Porto-Novo', 6.49646, 2.60359, 'c'], ['seme', 'Sèmè-Podji', 6.42352, 2.58457, 'c'], ['parakou', 'Parakou', 9.33716, 2.63031, 'c']
 ];
 function zoneOf(p) {
+  if (p && p.lat !== null && p.lat !== undefined && p.lat !== '' && p.lon !== null && p.lon !== undefined && p.lon !== '' && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)) && Math.abs(Number(p.lat)) <= 90 && Math.abs(Number(p.lon)) <= 180) {
+    return { label: p.name || p.id, lat: Number(p.lat), lon: Number(p.lon), exact: true, name: p.name, id: p.id };
+  }
   const c = String((p && p.city) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (!c) return { label: '', lat: null, lon: null, exact: false };
   const hits = ZONES.map(z => [c.indexOf(z[0]), z]).filter(h => h[0] >= 0);
@@ -654,6 +659,12 @@ function bindView() {
   if (wq) { wq.oninput = e => { S.whoQuery = e.target.value; $('#whoRes').innerHTML = whoResults(); }; if (!S.whoQuery) setTimeout(() => wq.focus(), 50); }
 }
 document.addEventListener('click', async e => {
+  const callLink = e.target.closest('[data-calling]');
+  if (callLink) {
+    pendingCall = { id: callLink.dataset.calling, phone: normPhone(callLink.dataset.phone || ''), t: Date.now() };
+    try { localStorage.setItem('np-call', JSON.stringify(pendingCall)); } catch (e) {}
+    return;
+  }
   const t = e.target.closest('[data-hw],[data-open],[data-log],[data-tdom],[data-dom],[data-st],[data-act],[data-goto],[data-close],[data-stat],[data-sp],[data-oc],[data-ch],[data-quick],[data-when],[data-delcall]');
   if (!t) return;
   const d = t.dataset;
@@ -722,9 +733,14 @@ function openSheet(html) { S.openId = null; if (!(history.state && history.state
 /* ---------- Globe : repères par zone ---------- */
 function globePins() {
   if (!window.NPGlobe) return;
-  const m = {};
-  S.prospects.forEach(p => { const z = zoneOf(p); if (z.lat == null) return; (m[z.label] = m[z.label] || { label: z.label, lat: z.lat, lon: z.lon, n: 0 }).n++; });
-  NPGlobe.setPins(Object.values(m));
+  const colors = { nouveau: '#8b909a', pasjoint: '#8b909a', rappeler: '#8b909a', invalide: '#8b909a', interesse: '#62c792', grille: '#e2c05c', rdv: '#7aa2e8', client: '#62c792', paye: '#a98fe6', pasinteresse: '#e5747e', equipe: '#e5747e' };
+  const pins = [];
+  S.prospects.forEach(p => {
+    const z = zoneOf(p); if (z.lat == null || z.lon == null) return;
+    const status = STATUS[p.status] ? p.status : 'nouveau';
+    pins.push({ label: p.id, name: p.name, zone: z.label, lat: z.lat, lon: z.lon, n: 1, color: colors[status] || colors.nouveau, status, exact: z.exact });
+  });
+  NPGlobe.setPins(pins);
 }
 /* Point de départ de l'arc : la position du téléphone seulement après l'accord de l'utilisateur, sinon le centre de Cotonou. Jamais enregistrée. */
 function geoOn() { try { return localStorage.getItem('np-geo') === '1'; } catch (e) { return false; } }
@@ -735,6 +751,14 @@ function useGeo(ask) {
     if (window.NPGlobe) NPGlobe.setStart([pos.coords.longitude, pos.coords.latitude], 'Ma position');
     const b = document.querySelector('.geo-btn'); if (b) b.remove();
   }, () => { if (ask) toast('Position refusée : départ depuis le centre de Cotonou'); }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 600000 });
+}
+function openGlobeGroup(ids) {
+  const wanted = new Set(ids || []);
+  const ps = S.prospects.filter(p => wanted.has(p.id)).sort((a, b) => a.name.localeCompare(b.name));
+  if (!ps.length) return;
+  const approximate = ps.some(p => !zoneOf(p).exact);
+  openSheet(`<div class="sh-title">${ps.length} prospect${ps.length > 1 ? 's' : ''} dans cette zone</div><div class="sh-sub">${approximate ? 'Certains repères utilisent le centre de la ville, pas l’adresse exacte.' : 'Positions géographiques enregistrées.'}</div><div class="list" style="margin-top:12px">${ps.map(p => prospectCard(p)).join('')}</div><button class="btn ghost block" style="margin-top:10px" data-close>Fermer</button>`);
+  if (window.NPGlobe) NPGlobe.focus(zoneOf(ps[0]));
 }
 function openZone(label) {
   const ps = S.prospects.filter(p => zoneOf(p).label === label).sort((a, b) => a.name.localeCompare(b.name));
@@ -772,14 +796,15 @@ function openProspect(id) {
   const p = byId(id); if (!p) return;
   setTimeout(() => { S.openId = id; saveView(); if (window.NPGlobe) NPGlobe.focus(Object.assign(zoneOf(p), { route: routeUrl(p.maps, p) || mapsUrl(p.maps, p) })); }, 0);
   const calls = callsOf(id);
-  const info = [['Site web', p.website], ['Priorité', p.priority], ['Problème', p.problem], ['Service', p.service], ['Objectif', p.goal], ['E-mail', p.email]].filter(x => x[1]);
+  const info = [['Sous-catégorie', p.category], ['WhatsApp confirmé', p.whatsapp ? fmtPhone(p.whatsapp) : ''], ['Site web', p.website], ['Priorité', p.priority], ['Problème', p.problem], ['Service', p.service], ['Objectif', p.goal], ['E-mail', p.email]].filter(x => x[1]);
   openSheet(`
     <div style="display:flex;gap:12px;align-items:center"><div class="num" style="min-width:48px;height:48px;font-size:17px">${p.num}</div>
-      <div style="flex:1;min-width:0"><div class="sh-title">${esc(p.name)}</div><div class="sh-sub">${esc(p.domain)}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
-    <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}${p.rdvPlace && p.nextType === 'rdv' ? `<span class="note">· ${esc(p.rdvPlace)}</span>` : ''}</div>
+      <div style="flex:1;min-width:0"><div class="sh-title">${esc(p.name)}</div><div class="sh-sub">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
+    <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}${p.rdvPlace && p.nextType === 'rdv' ? `<span class="note">· ${esc(p.rdvPlace)}</span>` : ''}${!zoneOf(p).exact ? '<span class="note">Repère approximatif · centre de la ville</span>' : ''}</div>
     ${(p.phones || []).map(n => `<div class="phone-line"><b>${fmtPhone(n)}</b><div class="acts">
-      <a class="a-call" href="${telHref(n)}" data-calling="${p.id}" aria-label="Appeler">📞</a>
-      <a class="a-wa" href="${waHref(n)}" target="_blank" rel="noopener" aria-label="WhatsApp">💬</a></div></div>`).join('') || '<div class="note" style="margin-top:8px">Aucun numéro enregistré.</div>'}
+      <a class="a-call" href="${telHref(n)}" data-calling="${p.id}" data-phone="${esc(n)}" aria-label="Appeler">📞</a>
+      ${p.whatsapp && phoneKey(p.whatsapp) === phoneKey(n) ? `<a class="a-wa" href="${waHref(p.whatsapp)}" target="_blank" rel="noopener" aria-label="WhatsApp confirmé">💬</a>` : ''}</div></div>`).join('') || '<div class="note" style="margin-top:8px">Aucun numéro enregistré.</div>'}
+    ${p.whatsapp && !(p.phones || []).some(n => phoneKey(n) === phoneKey(p.whatsapp)) ? `<div class="phone-line"><b>WhatsApp · ${fmtPhone(p.whatsapp)}</b><div class="acts"><a class="a-wa" href="${waHref(p.whatsapp)}" target="_blank" rel="noopener" aria-label="Ouvrir WhatsApp confirmé">💬</a></div></div>` : ''}
     <button class="btn primary block" style="margin-top:12px;padding:16px" data-log="${p.id}">✍ Noter un appel</button>
     <div class="grid2" style="margin-top:8px">
       <button class="btn" id="btnVcf1">👤 Ajouter aux contacts</button>
@@ -814,7 +839,6 @@ function openProspect(id) {
     S.prospects = S.prospects.filter(x => x.id !== p.id); S.calls = S.calls.filter(c => c.prospectId !== p.id);
     closeSheet(); render(); toast('Fiche supprimée');
   };
-  document.querySelectorAll('[data-calling]').forEach(a => a.addEventListener('click', () => { pendingCall = { id: p.id, phone: normPhone(a.closest('.phone-line').querySelector('b').textContent), t: Date.now() }; try { localStorage.setItem('np-call', JSON.stringify(pendingCall)); } catch (e) {} }));
   document.querySelectorAll('[data-delcall]').forEach(b => b.onclick = async ev => {
     ev.stopPropagation();
     if (!confirm('Supprimer cet appel du journal ?')) return;
@@ -921,6 +945,8 @@ function openEdit(id, preset = {}) {
   openSheet(`<div class="sh-title">${id ? 'Modifier la fiche' : 'Nouveau prospect'}</div>
     ${id ? `<div class="sh-sub">Fiche n°${p.num}</div>` : '<div class="sh-sub">Le n° de fiche est attribué automatiquement.</div>'}
     <div class="field"><label>Nom de l'entreprise *</label><input id="fName" value="${esc(p.name)}"></div>
+    <div class="field"><label>Sous-catégorie / spécialité</label><input id="fCategory" value="${esc(p.category || '')}" placeholder="Ex. Installation de chambres froides"></div>
+    <div class="field"><label>WhatsApp confirmé (facultatif)</label><input id="fWhatsApp" type="tel" value="${p.whatsapp ? esc(fmtPhone(p.whatsapp)) : ''}" placeholder="Numéro WhatsApp vérifié"></div>
     <div class="field"><label>Domaine</label><select id="fDom">${S.domains.map(d => `<option ${d === p.domain ? 'selected' : ''}>${esc(d)}</option>`).join('')}<option value="__new">+ Nouveau domaine…</option></select></div>
     <div class="field"><label>Téléphone(s) — un par ligne</label><textarea id="fPh" style="min-height:70px" inputmode="tel">${(p.phones || []).map(fmtPhone).join('\n')}</textarea></div>
     <div class="grid2"><div class="field"><label>Ville / quartier</label><input id="fCity" value="${esc(p.city)}"></div>
@@ -935,10 +961,11 @@ function openEdit(id, preset = {}) {
   $('#btnSaveP').onclick = async () => {
     const name = $('#fName').value.trim(); if (!name) { toast("Le nom de l'entreprise est obligatoire"); return; }
     const phones = extractPhones($('#fPh').value);
+    const whatsapp = extractPhones($('#fWhatsApp').value)[0] || '';
     const dup = phones.length && S.prospects.find(x => x.id !== id && (x.phones || []).some(n => phones.some(m => phoneKey(m) === phoneKey(n))));
     if (dup && !confirm(`Ce numéro est déjà sur la fiche n°${dup.num} « ${dup.name} ». Enregistrer quand même ?`)) return;
     const obj = id ? p : { id: uid(), num: await nextNum(), status: 'nouveau', createdAt: localISO(new Date()), intro: '', goal: '', service: '', maps: '' };
-    Object.assign(obj, { name, domain: $('#fDom').value, phones, city: $('#fCity').value.trim(), priority: $('#fPrio').value, website: $('#fWeb').value.trim(),
+    Object.assign(obj, { name, domain: $('#fDom').value, category: $('#fCategory').value.trim(), whatsapp, phones, city: $('#fCity').value.trim(), priority: $('#fPrio').value, website: $('#fWeb').value.trim(),
       email: $('#fMail').value.trim(), problem: $('#fProb').value.trim(), notes: $('#fNotes').value.trim(), updatedAt: localISO(new Date()) });
     ensureDomain(obj.domain);
     await put('prospects', obj); if (!id) S.prospects.push(obj);
@@ -954,21 +981,24 @@ function openDomainSheet() {
 
 /* ---------- Import ---------- */
 const TEMPLATE_CSV = '\uFEFF' + [
-  'numero;nom;domaine;telephone;ville;site_web;priorite;probleme;service;message;objectif;notes;email;lien_maps',
-  '1;Agence Exemple Immo;Immobilier;01 97 00 00 00 / 01 66 00 00 00;Cotonou (Fidjrossè);aucun;A;Pas de site sur la fiche Google;Site vitrine + bouton WhatsApp;Bonjour, je suis Kevin de Numérika Market…;Obtenir un rendez-vous;Appeler le matin;contact@exemple.bj;',
-  '2;Salle Exemple;Salles d\'événements;+229 01 51 00 00 00;Calavi;exemple.com (lent);B;Site lent sur mobile;Refonte;;;;;'
+  'numero;nom;domaine;sous_categorie;telephone;whatsapp_confirme;ville;site_web;priorite;probleme;service;message;objectif;notes;email;lien_maps',
+  '1;Agence Exemple Immo;Immobilier;Agence immobilière;01 97 00 00 00 / 01 66 00 00 00;;Cotonou (Fidjrossè);aucun;A;Pas de site sur la fiche Google;Site vitrine + bouton WhatsApp;Bonjour, je suis Kevin de Numérika Market…;Obtenir un rendez-vous;Appeler le matin;contact@exemple.bj;',
+  '2;Salle Exemple;Salles d\'événements;Location de salle;+229 01 51 00 00 00;;Calavi;exemple.com (lent);B;Site lent sur mobile;Refonte;;;;;'
 ].join('\r\n') + '\r\n';
 const HEADER_MAP = {
   numero: 'num', n: 'num', no: 'num', num: 'num', fiche: 'num',
   nom: 'name', entreprise: 'name', nomentreprise: 'name', societe: 'name', name: 'name', nomdelentreprise: 'name',
-  domaine: 'domain', secteur: 'domain', categorie: 'domain',
-  telephone: 'phones', telephones: 'phones', telephoneouwhatsapp: 'phones', tel: 'phones', whatsapp: 'phones', numerodetelephone: 'phones', phone: 'phones', contact: 'phones',
+  domaine: 'domain', secteur: 'domain', domain: 'domain',
+  categorie: 'category', category: 'category', souscategorie: 'category', soussecteur: 'category', specialite: 'category', activiteprecise: 'category',
+  telephone: 'phones', telephones: 'phones', telephoneouwhatsapp: 'phones', telephoneprincipal: 'phones', numeroprincipal: 'phones', telephone1: 'phones', mobile: 'phones', portable: 'phones', tel: 'phones', numerodetelephone: 'phones', phone: 'phones', contact: 'phones',
+  whatsapp: 'whatsapp', numerowhatsapp: 'whatsapp', whatsappconfirme: 'whatsapp', numerowhatsappconfirme: 'whatsapp',
   ville: 'city', paysetville: 'city', quartier: 'city', adresse: 'city', localisation: 'city',
   siteweb: 'website', site: 'website', website: 'website',
   priorite: 'priority', probleme: 'problem', problemeidentifie: 'problem',
   service: 'service', serviceaproposer: 'service', message: 'intro', messagedintroduction: 'intro',
   objectif: 'goal', objectifdelappel: 'goal', notes: 'notes', note: 'notes', averifier: 'check',
   email: 'email', mail: 'email', lienmaps: 'maps', fichegooglemaps: 'maps', maps: 'maps', googlemaps: 'maps',
+  latitude: 'lat', lat: 'lat', longitude: 'lon', lng: 'lon', lon: 'lon',
   telephones_note: 'phoneNote', notetelephone: 'phoneNote'
 };
 const keyNorm = k => String(k).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -989,6 +1019,12 @@ function parseCSV(text) {
   const head = rows.shift() || [];
   return rows.filter(r => r.some(x => x.trim())).map(r => Object.fromEntries(head.map((h, i) => [h, r[i] ?? ''])));
 }
+function mapCoordsFromUrl(value) {
+  const s = String(value || '');
+  const patterns = [/@(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/, /!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)/, /[?&](?:q|query)=(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/i];
+  for (const re of patterns) { const m = s.match(re); if (m) { const lat = Number(m[1]), lon = Number(m[2]); if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { lat, lon }; } }
+  return null;
+}
 function mapRow(r) {
   const o = {};
   for (const [k, v] of Object.entries(r)) {
@@ -1000,7 +1036,12 @@ function mapRow(r) {
     else o[t] = val;
   }
   if (o.num) o.num = parseInt(o.num, 10) || null;
+  if (o.lat !== undefined) o.lat = Number(String(o.lat).replace(',', '.'));
+  if (o.lon !== undefined) o.lon = Number(String(o.lon).replace(',', '.'));
+  if (!Number.isFinite(o.lat) || !Number.isFinite(o.lon) || Math.abs(o.lat) > 90 || Math.abs(o.lon) > 180) { delete o.lat; delete o.lon; }
+  if ((o.lat === undefined || o.lon === undefined) && o.maps) { const coords = mapCoordsFromUrl(o.maps); if (coords) { o.lat = coords.lat; o.lon = coords.lon; } }
   o.phones = extractPhones(o.phones || '');
+  o.whatsapp = extractPhones(o.whatsapp || '')[0] || '';
   if (o.city) o.city = o.city.replace(/^B[ée]nin,\s*/i, '');
   return o;
 }
@@ -1029,7 +1070,7 @@ async function handleImportText(text, name) {
   openSheet(`<div class="sh-title">Importer ${mapped.length} prospect${mapped.length > 1 ? 's' : ''}</div>
     <div class="sh-sub">${esc(name)}</div>
     <dl class="kv"><dt>Lignes lues</dt><dd>${mapped.length}</dd><dt>Avec numéro</dt><dd>${mapped.filter(r => r.phones.length).length}</dd>
-      <dt>Déjà connus</dt><dd>${existing} (fusionnés, rien n'est écrasé)</dd>${elsewhere ? `<dt>Même numéro dans un autre domaine</dt><dd>${elsewhere} (fiches séparées, chaque domaine garde la sienne)</dd>` : ''}<dt>Sans domaine</dt><dd>${noDom}</dd></dl>
+      <dt>Déjà connus</dt><dd>${existing} (fiches actualisées, historique conservé)</dd>${elsewhere ? `<dt>Même numéro dans un autre domaine</dt><dd>${elsewhere} (fiches séparées, chaque domaine garde la sienne)</dd>` : ''}<dt>Sans domaine</dt><dd>${noDom}</dd></dl>
     ${noDom ? `<div class="field"><label>Domaine pour les lignes qui n'en ont pas</label>
       <input id="impDom" list="domList" value="${esc(defDomain || (S.listDomain !== 'Tous' ? S.listDomain : ''))}" placeholder="Ex. Immobilier">
       <datalist id="domList">${S.domains.map(d => `<option value="${esc(d)}">`).join('')}</datalist></div>` : ''}
@@ -1045,15 +1086,17 @@ async function handleImportText(text, name) {
       ensureDomain(r.domain);
       const dup = findDup(r);
       if (dup) {
-        for (const k of ['city', 'website', 'priority', 'problem', 'service', 'intro', 'goal', 'email', 'maps']) if (!dup[k] && r[k]) dup[k] = r[k];
-        for (const n of r.phones) if (!dup.phones.some(m => phoneKey(m) === phoneKey(n))) dup.phones.push(n);
+        if (r.name) dup.name = r.name;
+        for (const k of ['category', 'city', 'website', 'priority', 'problem', 'service', 'intro', 'goal', 'email', 'maps', 'whatsapp', 'lat', 'lon']) if (r[k] && r[k] !== '—' && r[k] !== 'N/A') dup[k] = r[k];
+        // Le fichier importé est la source la plus récente pour les numéros ; les journaux d'appels gardent leurs anciens numéros.
+        if (r.phones.length) dup.phones = [...new Set(r.phones)];
         if (r.notes && !(dup.notes || '').includes(r.notes)) dup.notes = (dup.notes ? dup.notes + '\n' : '') + r.notes;
         dup.updatedAt = localISO(new Date());
         await put('prospects', dup); merged++;
       } else {
-        const p = { id: uid(), num: await nextNum(r.num), name: r.name || 'Sans nom', domain: r.domain, phones: r.phones, city: r.city || '', website: r.website || '',
+        const p = { id: uid(), num: await nextNum(r.num), name: r.name || 'Sans nom', domain: r.domain, category: r.category || '', whatsapp: r.whatsapp || '', phones: r.phones, city: r.city || '', website: r.website || '',
           priority: (r.priority || '').toUpperCase().slice(0, 1), problem: r.problem || '', service: r.service || '', intro: r.intro || '', goal: r.goal || '',
-          notes: r.notes || '', email: r.email || '', maps: r.maps || '', status: 'nouveau', createdAt: localISO(new Date()), updatedAt: localISO(new Date()) };
+          notes: r.notes || '', email: r.email || '', maps: r.maps || '', lat: r.lat, lon: r.lon, status: 'nouveau', createdAt: localISO(new Date()), updatedAt: localISO(new Date()) };
         await put('prospects', p); S.prospects.push(p); added++;
       }
     }
@@ -1112,8 +1155,8 @@ async function exportBackup() {
 const csvCell = v => { const s = String(v ?? ''); return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 const toCSV = rows => '\uFEFF' + rows.map(r => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
 function exportProspectsCsv() {
-  const rows = [['numero', 'nom', 'domaine', 'telephone', 'ville', 'site_web', 'priorite', 'statut', 'prochaine_action', 'date_prochaine_action', 'dernier_appel', 'resume_dernier_appel', 'nb_appels', 'probleme', 'service', 'notes', 'email', 'lien_maps']];
-  for (const p of [...S.prospects].sort((a, b) => a.num - b.num)) rows.push([p.num, p.name, p.domain, (p.phones || []).map(fmtPhone).join(' / '), p.city, p.website, p.priority,
+  const rows = [['numero', 'nom', 'domaine', 'sous_categorie', 'telephone', 'whatsapp_confirme', 'ville', 'site_web', 'priorite', 'statut', 'prochaine_action', 'date_prochaine_action', 'dernier_appel', 'resume_dernier_appel', 'nb_appels', 'probleme', 'service', 'notes', 'email', 'lien_maps']];
+  for (const p of [...S.prospects].sort((a, b) => a.num - b.num)) rows.push([p.num, p.name, p.domain, p.category, (p.phones || []).map(fmtPhone).join(' / '), p.whatsapp ? fmtPhone(p.whatsapp) : '', p.city, p.website, p.priority,
     STATUS[p.status]?.label, p.nextType === 'rdv' ? 'Rendez-vous' : p.nextAt ? 'Rappel' : '', (p.nextAt || '').replace('T', ' '), (p.lastCallAt || '').replace('T', ' '), p.lastSummary, callsOf(p.id).length, p.problem, p.service, p.notes, p.email, p.maps]);
   download(`prospects-${stamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
 }
@@ -1136,7 +1179,7 @@ async function wipeAll() {
 
 /* ---------- Démarrage ---------- */
 (async function init() {
-  if (window.NPGlobe) { NPGlobe.onPin(openZone); if (geoOn()) useGeo(false); }
+  if (window.NPGlobe) { NPGlobe.onPin(selection => Array.isArray(selection) ? openGlobeGroup(selection) : openProspect(selection)); if (geoOn()) useGeo(false); }
   db = await openDB();
   await loadAll();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
