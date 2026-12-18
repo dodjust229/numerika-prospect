@@ -1012,7 +1012,7 @@ async function handleImportText(text, name) {
   openSheet(`<div class="sh-title">Importer ${mapped.length} prospect${mapped.length > 1 ? 's' : ''}</div>
     <div class="sh-sub">${esc(name)}</div>
     <dl class="kv"><dt>Lignes lues</dt><dd>${mapped.length}</dd><dt>Avec numéro</dt><dd>${mapped.filter(r => r.phones.length).length}</dd>
-      <dt>Déjà connus</dt><dd>${existing} (fusionnés, rien n'est écrasé)</dd>${elsewhere ? `<dt>Même numéro dans un autre domaine</dt><dd>${elsewhere} (fiches séparées, chaque domaine garde la sienne)</dd>` : ''}<dt>Sans domaine</dt><dd>${noDom}</dd></dl>
+      <dt>Déjà connus</dt><dd>${existing} (fiches actualisées, historique conservé)</dd>${elsewhere ? `<dt>Même numéro dans un autre domaine</dt><dd>${elsewhere} (fiches séparées, chaque domaine garde la sienne)</dd>` : ''}<dt>Sans domaine</dt><dd>${noDom}</dd></dl>
     ${noDom ? `<div class="field"><label>Domaine pour les lignes qui n'en ont pas</label>
       <input id="impDom" list="domList" value="${esc(defDomain || (S.listDomain !== 'Tous' ? S.listDomain : ''))}" placeholder="Ex. Immobilier">
       <datalist id="domList">${S.domains.map(d => `<option value="${esc(d)}">`).join('')}</datalist></div>` : ''}
@@ -1028,8 +1028,10 @@ async function handleImportText(text, name) {
       ensureDomain(r.domain);
       const dup = findDup(r);
       if (dup) {
+        if (r.name) dup.name = r.name;
         for (const k of ['category', 'city', 'website', 'priority', 'problem', 'service', 'intro', 'goal', 'email', 'maps', 'whatsapp']) if (r[k] && r[k] !== '—' && r[k] !== 'N/A') dup[k] = r[k];
-        for (const n of r.phones) if (!dup.phones.some(m => phoneKey(m) === phoneKey(n))) dup.phones.push(n);
+        // Le fichier importé est la source la plus récente pour les numéros ; les journaux d'appels gardent leurs anciens numéros.
+        if (r.phones.length) dup.phones = [...new Set(r.phones)];
         if (r.notes && !(dup.notes || '').includes(r.notes)) dup.notes = (dup.notes ? dup.notes + '\n' : '') + r.notes;
         dup.updatedAt = localISO(new Date());
         await put('prospects', dup); merged++;
