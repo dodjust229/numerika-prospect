@@ -1,3 +1,3 @@
-﻿numero;nom;domaine;telephone;ville;site_web;priorite;probleme;service;message;objectif;notes;email;lien_maps
-1;Agence Exemple Immo;Immobilier;01 97 00 00 00 / 01 66 00 00 00;Cotonou (Fidjrossè);aucun;A;Pas de site sur la fiche Google;Site vitrine + bouton WhatsApp;Bonjour, je suis Kevin de Numérika Market…;Obtenir un rendez-vous;Appeler le matin;contact@exemple.bj;
-2;Salle Exemple;Salles d'événements;+229 01 51 00 00 00;Calavi;exemple.com (lent);B;Site lent sur mobile;Refonte;;;;;
+﻿numero;nom;domaine;sous_categorie;telephone;whatsapp_confirme;ville;site_web;priorite;probleme;service;message;objectif;notes;email;lien_maps
+1;Agence Exemple Immo;Immobilier;Agence immobilière;01 97 00 00 00 / 01 66 00 00 00;;Cotonou (Fidjrossè);aucun;A;Pas de site sur la fiche Google;Site vitrine + bouton WhatsApp;Bonjour, je suis Kevin de Numérika Market…;Obtenir un rendez-vous;Appeler le matin;contact@exemple.bj;
+2;Salle Exemple;Salles d'événements;Location de salle;+229 01 51 00 00 00;;Calavi;exemple.com (lent);B;Site lent sur mobile;Refonte;;;;;;
