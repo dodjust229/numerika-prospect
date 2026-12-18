@@ -61,3 +61,11 @@
 - Testé en ligne (500×900, données de test) : filtre BTP, Retour, réouverture avec fiche restaurée, zoom sur la zone de la fiche, textes des liens Maps.
 - Non testé : rotation et toucher du globe (l'outil navigateur ne touche pas le canvas), mode hors ligne, appli installée, boutons WhatsApp.
 - Pas commencé : Lot 2 (synchronisation, espace admin).
+
+## v10 / v10b (18/12/2026) : globe holographique
+- Terre 3D en WebGL : texture et relief NASA (domaine public, dossier tex/, ~345 Ko, mis en cache hors ligne), atmosphère, grille cyan, bande de balayage, anneaux. Grille fine au zoom profond (v10b).
+- Accueil : rotation lente. Listes : globe atténué. Stats et Données : figé.
+- Ouvrir un prospect : plongée animée vers sa zone, balise, arc depuis « Ma position » (seulement si autorisée, jamais enregistrée) ou le centre de Cotonou ; toucher la balise ouvre l'itinéraire Google Maps.
+- Glisser sur les zones vides pour tourner ; bouton globe = plein écran, second appui = retour.
+- Sans WebGL ou si les textures échouent : globe 2D de secours.
+- Testé (navigateur cloud sans WebGL, donc version de secours) : accueil, plongée sur une fiche, plein écran. Rendu WebGL vérifié seulement par simulation du shader hors navigateur et analyse syntaxique GLSL. À vérifier sur le téléphone.
