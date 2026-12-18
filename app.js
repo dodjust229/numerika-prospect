@@ -231,7 +231,7 @@ function prospectCard(p, extra = '') {
     <div class="main">
       <div class="name">${esc(p.name)}</div>
       <div class="meta">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div>
-      ${phone ? `<div class="meta" style="margin-top:5px"><a class="a-call" href="${telHref(phone)}" data-calling="${p.id}" data-phone="${esc(phone)}" aria-label="Appeler ${esc(p.name)}">📞 ${fmtPhone(phone)}</a></div>` : '<div class="meta">Aucun numéro</div>'}
+      ${phone ? `<div class="meta" style="margin-top:5px"><a class="a-call" style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:9px;text-decoration:none;font-weight:700" href="${telHref(phone)}" data-calling="${p.id}" data-phone="${esc(phone)}" aria-label="Appeler ${esc(p.name)}">📞 ${fmtPhone(phone)}</a></div>` : '<div class="meta">Aucun numéro</div>'}
       <div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${badge(p.status)} ${due}${extra}</div>
       ${last ? `<div class="last">${last}</div>` : ''}
     </div></div>`;
