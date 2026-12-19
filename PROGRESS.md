@@ -127,3 +127,13 @@ Demande de Kevin : sa liste « V13 » (appelée v16), sans assistant IA.
 - Fiche client sur chaque prospect : responsable, WhatsApp, secteur, adresse, état commercial, prestations proposées / souhaitées, notes ; ventes (prestation, montant total, déjà encaissé, date). Calcul automatique 40 / 60 sur le montant total, encaissé, reste. Opportunité possible sans vente. Données stockées sur la fiche (synchronisées avec elle).
 - Tests : 13 (étape 1) + 16 (étape 2) + 13 (étape 3 : fiche, vente 250 000 → 100 000 / 150 000, scoring, catalogue) ; flux code de déblocage testé sur serveur local (mauvais code refusé, code à usage unique, ancien mot de passe refusé).
 - Reste : comptes commerciaux et vue admin (scoring équipe séparé du personnel), navigation pays → région, e-mails Brevo (clé à poser par Kevin).
+
+## Globe pièce maîtresse (19/12/2026) — cache `numerika-prospect-v20`
+Demande de Kevin : les 3 effets proposés + « zoom et plongée sur toute la planète ».
+- Jour et nuit réels : soleil calculé d'après l'heure UTC et la saison, ligne d'ombre douce, lumières des villes côté nuit (NASA Black Marble, contraste local), couche de nuages qui glisse lentement (s'efface en zoomant). Remplace la lumière fictive qui tournait.
+- Le globe répond au travail : à chaque résultat noté, une onde part de Cotonou (ou de ta position si partagée) vers le prospect, puis un cercle s'ouvre sur lui, à la couleur de son statut. Clients convertis et payés : halo lumineux permanent avec éclat.
+- Paliers fêtés : en franchissant 20, 50, 80, 100 ou 110 appels dans la journée, un anneau de lumière fait une fois le tour de la Terre, puis retour au calme.
+- Toute la planète : toucher un pays fait plonger le globe dessus (zoom adapté à sa taille) et affiche son nom ; d'un bout à l'autre du monde, la plongée recule, tourne puis replonge. Prospects sans coordonnées placés au centre de leur ville (10 071 villes, GeoNames) ou de leur pays (249 pays) ; « Paris, TX » ≠ « Paris, France » ; colonne d'import `pays` / `country` reconnue. Rien de trouvé → aucun point inventé.
+- Garde-fous : pas de son, pas de particules permanentes, pas de gyroscope ; réduction des animations respectée (aucun effet) ; repli 2D intact.
+- Tests : rendu des shaders en image (midi, 17 h 30, 21 h UTC, zoom Europe) ; 6 tests du calque 2D (onde, anneau, pays touché, voyages Bénin → Texas → Australie) ; 11 tests de placement mondial ; 42 tests des étapes 1-3 toujours bons.
+- Non testé : vrai téléphone (fluidité), lumières vues à l'œil sur Android.

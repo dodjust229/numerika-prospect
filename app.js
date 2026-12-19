@@ -445,12 +445,46 @@ function zoneOf(p) {
     return { label: p.name || p.id, lat: Number(p.lat), lon: Number(p.lon), exact: true, name: p.name, id: p.id };
   }
   const c = String((p && p.city) || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  if (!c) return { label: '', lat: null, lon: null, exact: false };
+  if (!c && !(p && p.country)) return { label: '', lat: null, lon: null, exact: false };
   const hits = ZONES.map(z => [c.indexOf(z[0]), z]).filter(h => h[0] >= 0);
   const q = hits.filter(h => h[1][4] === 'q').sort((a, b) => a[0] - b[0])[0];
   const pick = q || hits.sort((a, b) => a[0] - b[0])[0];
-  if (!pick) return { label: p.city, lat: null, lon: null, exact: false };
+  if (!pick || (p.country && !/benin/.test(normW(p.country)))) return worldZone(p) || { label: p.city, lat: null, lon: null, exact: false };
   const z = pick[1]; return { label: z[1], lat: z[2], lon: z[3], exact: z[4] === 'q', name: p.name };
+}
+/* Partout sur la planète : prospect sans coordonnées placé au centre de sa ville (villes du monde) ou, à défaut, de son pays. */
+const normW = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+let CITY_IX = null, cityLoad = null;
+function loadCities() {
+  if (window.NP_CITIES || cityLoad) return cityLoad || Promise.resolve();
+  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=20'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
+  return cityLoad.then(() => { globePins(); });
+}
+function cityIndex() {
+  if (CITY_IX || !window.NP_CITIES) return CITY_IX;
+  CITY_IX = new Map();
+  NP_CITIES.split(';').forEach(r => { const [n, cc, ad, la, lo, pop] = r.split('|'); const k = normW(n); if (!CITY_IX.has(k)) CITY_IX.set(k, []); CITY_IX.get(k).push({ n, cc, ad, lat: +la, lon: +lo, pop: +pop }); });
+  return CITY_IX;
+}
+const US_STATES = 'AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC'.split(' ');
+function worldZone(p) {
+  const CN = window.NP_COUNTRIES || [], raw = [p.city, p.country].filter(Boolean).join(', ');
+  if (!raw.trim()) return null;
+  const toks = raw.split(/[,;\/()-]+/).map(t => t.trim()).filter(Boolean), full = ' ' + normW(raw) + ' ';
+  let cc = null, admin = null, best = 0;
+  CN.forEach(c => c[6].split('|').forEach(n => { if (n.length > best && full.includes(' ' + n + ' ')) { best = n.length; cc = c; } }));
+  toks.forEach(t => { if (/^[A-Z]{2}$/.test(t) && US_STATES.includes(t)) { admin = t; if (!cc) cc = CN.find(c => c[1] === 'US'); } });
+  const ix = cityIndex();
+  if (!ix && !window.NP_CITIES) loadCities();
+  if (ix) {
+    for (const t of toks) {
+      const k = normW(t); if (!k || (cc && cc[6].split('|').includes(k))) continue;
+      let list = (ix.get(k) || []).filter(x => (!cc || x.cc === cc[1]) && (!admin || x.ad === admin));
+      if (list.length) { const c = list.sort((a, b) => b.pop - a.pop)[0]; const cn = (CN.find(x => x[1] === c.cc) || [])[5] || c.cc; return { label: c.n + (c.cc === 'US' && c.ad ? ', ' + c.ad : '') + ', ' + cn, lat: c.lat, lon: c.lon, exact: false, k: 14, name: p.name }; }
+    }
+  }
+  if (cc) { const rad = Math.sqrt(Math.max(cc[4], 1e3) / Math.PI) / 6371; return { label: cc[5], lat: cc[2], lon: cc[3], exact: false, k: Math.max(1.2, Math.min(28, .5 / Math.sin(Math.min(rad, 1.3)))), name: p.name }; }
+  return null;
 }
 function viewToday() {
   const now = new Date(), today = dayKey(now);
@@ -853,10 +887,18 @@ function sendReport(days) {
 
 /* ---------- Feuilles (sheets) ---------- */
 function openSheet(html) { S.openId = null; if (!(history.state && history.state.sheet)) history.pushState({ tab: S.tab, sheet: true }, '', '#' + S.tab); $('#sheetBody').innerHTML = html; const s = $('#sheet'); s.classList.remove('hidden'); s.setAttribute('aria-hidden', 'false'); $('.sheet-panel').scrollTop = 0; }
+/* ---------- Globe : réagit au travail (onde à chaque appel, anneau aux paliers) ---------- */
+const PIN_COLORS = { nouveau: '#8b909a', pasjoint: '#8b909a', rappeler: '#8b909a', invalide: '#8b909a', interesse: '#62c792', grille: '#e2c05c', rdv: '#7aa2e8', client: '#62c792', paye: '#a98fe6', pasinteresse: '#e5747e', equipe: '#e5747e' };
+function globeReact(p, before, after) {
+  if (!window.NPGlobe) return;
+  const z = zoneOf(p);
+  if (z.lat != null) setTimeout(() => NPGlobe.pulse(z.lon, z.lat, PIN_COLORS[p.status] || '#7fe9ff'), 350);
+  if (GOALS.some(g => before < g && after >= g)) setTimeout(() => NPGlobe.celebrate(), 900);
+}
 /* ---------- Globe : repères par zone ---------- */
 function globePins() {
   if (!window.NPGlobe) return;
-  const colors = { nouveau: '#8b909a', pasjoint: '#8b909a', rappeler: '#8b909a', invalide: '#8b909a', interesse: '#62c792', grille: '#e2c05c', rdv: '#7aa2e8', client: '#62c792', paye: '#a98fe6', pasinteresse: '#e5747e', equipe: '#e5747e' };
+  const colors = PIN_COLORS;
   const pins = [];
   S.prospects.forEach(p => {
     const z = zoneOf(p); if (z.lat == null || z.lon == null) return;
@@ -936,7 +978,7 @@ function openProspect(id) {
     ${p.notes ? `<div class="card" style="margin-top:12px;padding:12px"><div class="note" style="font-weight:700;margin-bottom:4px">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(p.notes)}</div></div>` : ''}
     ${info.length ? `<dl class="kv">${info.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : ''}
     ${p.intro ? `<details class="more"><summary>Message d'introduction prévu</summary><div style="margin-top:8px;font-size:14px;white-space:pre-wrap">${esc(p.intro)}</div></details>` : ''}
-    ${(() => { const z = zoneOf(p); return z.label ? `<div class="zone-line"><i></i><span>Zone : ${esc(z.label)}${z.lat == null ? ' (non placée sur le globe)' : z.exact ? '' : ' (centre de la commune)'}</span>${z.lat != null && !geoOn() ? '<button class="geo-btn" type="button" data-act="geo">Partir de ma position</button>' : ''}</div>` : ''; })()}
+    ${(() => { const z = zoneOf(p); return z.label ? `<div class="zone-line"><i></i><span>Zone : ${esc(z.label)}${z.lat == null ? ' (non placée sur le globe)' : z.exact ? '' : ' (approximatif)'}</span>${z.lat != null && !geoOn() ? '<button class="geo-btn" type="button" data-act="geo">Partir de ma position</button>' : ''}</div>` : ''; })()}
     ${mapsUrl(p.maps, p) ? `<div class="row2" style="margin-top:10px"><a class="btn ghost" href="${esc(mapsUrl(p.maps, p))}" target="_blank" rel="noopener">Voir sur Google Maps</a>${routeUrl(p.maps, p) ? `<a class="btn ghost" href="${esc(routeUrl(p.maps, p))}" target="_blank" rel="noopener">Itinéraire</a>` : ''}</div>` : ''}
     <div class="field"><label for="manSt">Changer le statut à la main</label><div class="row">
       <select id="manSt">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${k === p.status ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
@@ -1018,9 +1060,11 @@ function openLog(id, channel = 'sortant', phone) {
     if ((o.needs === 'callback' || o.needs === 'rdv') && !when) { toast(o.needs === 'rdv' ? 'Indique la date du rendez-vous' : 'Indique quand rappeler'); return; }
     const call = { id: uid(), prospectId: p.id, at: localISO(new Date()), channel: st.channel, phone: $('#logPhone') ? $('#logPhone').value : st.phone,
       outcome: st.outcome, summary: $('#logSum').value.trim(), nextAt: when || null, place: $('#logPlace') ? $('#logPlace').value.trim() : '' };
+    const before = S.calls.filter(c => c.at.slice(0, 10) === call.at.slice(0, 10) && isCall(c)).length;
     await put('calls', call); S.calls.push(call);
     await recompute(p);
     closeSheet(); render(); toast('Appel enregistré ✓');
+    globeReact(p, before, before + (isCall(call) ? 1 : 0));
   };
 }
 function renderWhen(k) {
@@ -1116,7 +1160,7 @@ const HEADER_MAP = {
   categorie: 'category', category: 'category', souscategorie: 'category', soussecteur: 'category', specialite: 'category', activiteprecise: 'category',
   telephone: 'phones', telephones: 'phones', telephoneouwhatsapp: 'phones', telephoneprincipal: 'phones', numeroprincipal: 'phones', telephone1: 'phones', mobile: 'phones', portable: 'phones', tel: 'phones', numerodetelephone: 'phones', phone: 'phones', contact: 'phones',
   whatsapp: 'whatsapp', numerowhatsapp: 'whatsapp', whatsappconfirme: 'whatsapp', numerowhatsappconfirme: 'whatsapp',
-  ville: 'city', paysetville: 'city', quartier: 'city', adresse: 'city', localisation: 'city',
+  pays: 'country', country: 'country', ville: 'city', paysetville: 'city', quartier: 'city', adresse: 'city', localisation: 'city',
   siteweb: 'website', site: 'website', website: 'website',
   priorite: 'priority', probleme: 'problem', problemeidentifie: 'problem',
   service: 'service', serviceaproposer: 'service', message: 'intro', messagedintroduction: 'intro',
@@ -1211,14 +1255,14 @@ async function handleImportText(text, name) {
       const dup = findDup(r);
       if (dup) {
         if (r.name) dup.name = r.name;
-        for (const k of ['category', 'city', 'website', 'priority', 'problem', 'service', 'intro', 'goal', 'email', 'maps', 'whatsapp', 'lat', 'lon']) if (r[k] && r[k] !== '—' && r[k] !== 'N/A') dup[k] = r[k];
+        for (const k of ['category', 'city', 'country', 'website', 'priority', 'problem', 'service', 'intro', 'goal', 'email', 'maps', 'whatsapp', 'lat', 'lon']) if (r[k] && r[k] !== '—' && r[k] !== 'N/A') dup[k] = r[k];
         // Le fichier importé est la source la plus récente pour les numéros ; les journaux d'appels gardent leurs anciens numéros.
         if (r.phones.length) dup.phones = [...new Set(r.phones)];
         if (r.notes && !(dup.notes || '').includes(r.notes)) dup.notes = (dup.notes ? dup.notes + '\n' : '') + r.notes;
         dup.updatedAt = localISO(new Date());
         await put('prospects', dup); merged++;
       } else {
-        const p = { id: uid(), num: await nextNum(r.num), name: r.name || 'Sans nom', domain: r.domain, category: r.category || '', whatsapp: r.whatsapp || '', phones: r.phones, city: r.city || '', website: r.website || '',
+        const p = { id: uid(), num: await nextNum(r.num), name: r.name || 'Sans nom', domain: r.domain, category: r.category || '', whatsapp: r.whatsapp || '', phones: r.phones, city: r.city || '', country: r.country || '', website: r.website || '',
           priority: (r.priority || '').toUpperCase().slice(0, 1), problem: r.problem || '', service: r.service || '', intro: r.intro || '', goal: r.goal || '',
           notes: r.notes || '', email: r.email || '', maps: r.maps || '', lat: r.lat, lon: r.lon, status: 'nouveau', createdAt: localISO(new Date()), updatedAt: localISO(new Date()) };
         await put('prospects', p); S.prospects.push(p); added++;

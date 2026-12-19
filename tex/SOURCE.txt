@@ -1,2 +1,4 @@
 earth-color.jpg et earth-relief.jpg : images NASA (Blue Marble, topographie), domaine public,
 réduites en 2048x1024 à partir des exemples du paquet npm three-globe 2.45.7 (licence MIT, Vasco Asturiano).
+earth-night.jpg : lumières des villes la nuit (NASA Black Marble, domaine public), tirée des exemples de three-globe 2.45.7 (MIT), réduite en 2048x1024 niveaux de gris.
+clouds.jpg : couche de nuages tirée des exemples de globe.gl 2.46.2 (MIT, Vasco Asturiano), réduite en 2048x1024 niveaux de gris.
