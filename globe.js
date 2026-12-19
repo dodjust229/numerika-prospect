@@ -45,7 +45,7 @@
     ' vec3 hv=normalize(Ld+vec3(0.,0.,1.));dc+=sea*pow(max(dot(nG,hv),0.),60.)*vec3(.55,.85,1.)*.65;',
     ' dc+=(1.-sea)*smoothstep(.05,.6,h)*vec3(.16,.34,.36)*dif;',
     ' float city=pow(clamp((texture2D(tn,st).r-.08)/.7,0.,1.),1.4);',
-    ' vec3 nc=col*.16*vec3(.42,.62,1.)*ao+city*vec3(1.,.74,.40)*1.6;',
+    ' vec3 nc=col*.24*vec3(.46,.66,1.)*ao+(1.-sea)*vec3(.015,.035,.06)+city*vec3(1.,.74,.40)*1.6;',
     ' col=mix(nc,dc,day);',
     ' col+=vec3(1.,.45,.16)*exp(-pow(sd*14.,2.))*.06;',
     ' float cl=texture2D(tcl,vec2(fract(st.x+co),st.y)).r*(1.-smoothstep(2.5,10.,k));',
@@ -325,6 +325,7 @@
   function wrap(a, b) { var d = b - a; d = ((d + 180) % 360 + 360) % 360 - 180; return a + d; }
   function frame(now) {
     raf = 0;
+    if (paused) return;
     var idle = !tw && !drag && !full && mode !== 'focus';
     if (idle && screen !== 'home' && now - lastDraw < 30) { loop(); return; } /* écrans de lecture : ~30 images/s */
     lastDraw = now;
@@ -388,7 +389,14 @@
     if (document.hidden || reduce || raf) return;
     if (tw || drag || focusP || full || screen !== 'still' || glow > 0 || pulses.length || halo || ctry) raf = requestAnimationFrame(frame);
   }
-  var raf = 0; function kick() { if (!raf) raf = requestAnimationFrame(frame); }
+  var raf = 0, paused = false; function kick() { if (!raf && !paused) raf = requestAnimationFrame(frame); }
+  /* Au-delà d'un certain zoom, la carte détaillée prend le relais (s'il y a du réseau) */
+  var MAPK = 20;
+  function mapZoom(k) { return Math.log(2 * Math.PI * k * M / 512) / Math.LN2; }
+  function maybeMap() {
+    if (cur.k < MAPK || !window.NPMap || NPMap.isOpen() || mode === 'intro') return;
+    if (NPMap.open({ lon: -cur.r[0], lat: -cur.r[1], zoom: mapZoom(cur.k) })) { drag = null; ptrs = {}; tw = null; }
+  }
   function go(b, ms, next) {
     b = { r: [wrap(cur.r[0], b.r[0]), b.r[1]], k: b.k, y: b.y };
     if (reduce || !ms) { cur = b; dirty = true; tw = null; if (next) next(); kick(); return; }
@@ -412,7 +420,7 @@
   }
   function dragMove(e) {
     if (!drag || !ptrs[e.pointerId]) return; ptrs[e.pointerId] = [e.clientX, e.clientY]; var ids = Object.keys(ptrs);
-    if (drag.pinch && ids.length === 2) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; cur.k = Math.max(.35, Math.min(140, drag.k * Math.hypot(a[0] - b[0], a[1] - b[1]) / drag.pinch)); if (mode !== 'focus') mode = 'free'; dirty = true; kick(); return; }
+    if (drag.pinch && ids.length === 2) { var a = ptrs[ids[0]], b = ptrs[ids[1]]; cur.k = Math.max(.35, Math.min(140, drag.k * Math.hypot(a[0] - b[0], a[1] - b[1]) / drag.pinch)); if (mode !== 'focus') mode = 'free'; dirty = true; kick(); maybeMap(); return; }
     if (drag.pinch) return;
     var dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
     if (drag.moved < 6) return;
@@ -432,13 +440,13 @@
     drawn.forEach(function (g) { var dd = Math.hypot(g.x - e.clientX, g.y - e.clientY); if (dd < best) { best = dd; hit = g; } });
     if (!hit) { flyCountry(e.clientX, e.clientY); return; }
     if (hit.items.length > 1 && onPin) { if (full) toggleFull(false); onPin(hit.items.map(function (p) { return p.label; })); }
-    else if (hit.items.length > 1) { var p = proj.invert([hit.x, hit.y]); mode = 'free'; go(at(p[0], p[1], Math.min(140, cur.k * 5), cur.y), 900); }
+    else if (hit.items.length > 1) { var p = proj.invert([hit.x, hit.y]); mode = 'free'; go(at(p[0], p[1], Math.min(140, cur.k * 5), cur.y), 900, maybeMap); }
     else if (onPin) { if (full) toggleFull(false); onPin(hit.items[0].label); }
   }
   cv.addEventListener('pointerdown', function (e) { dragStart(e, true); });
   cv.addEventListener('pointermove', dragMove);
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', function (e) { delete ptrs[e.pointerId]; drag = null; });
-  cv.addEventListener('wheel', function (e) { e.preventDefault(); tw = null; if (mode !== 'focus') mode = 'free'; cur.k = Math.max(.35, Math.min(140, cur.k * Math.exp(-e.deltaY * .0015))); dirty = true; kick(); }, { passive: false });
+  cv.addEventListener('wheel', function (e) { e.preventDefault(); tw = null; if (mode !== 'focus') mode = 'free'; cur.k = Math.max(.35, Math.min(140, cur.k * Math.exp(-e.deltaY * .0015))); dirty = true; kick(); maybeMap(); }, { passive: false });
   /* Zones vides des écrans (hors accueil) : glissé horizontal = rotation, sans gêner boutons ni défilement */
   var BUSY = 'button,a,input,select,textarea,label,summary,[data-open],[data-hw],[data-log],[data-act],[data-goto],[data-stat],.card,.chips,.bottom,.sheet,#globeBtn,[contenteditable]';
   document.addEventListener('pointerdown', function (e) {
@@ -470,8 +478,18 @@
   addEventListener('resize', function () { size(); kick(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) kick(); });
   window.NPGlobe = {
-    setPins: function (list) { pins = (list || []).filter(function (p) { return p.lat != null; }); kick(); },
+    setPins: function (list) { pins = (list || []).filter(function (p) { return p.lat != null; }); kick(); if (window.NPMap) NPMap.refresh(); },
     onPin: function (fn) { onPin = fn; },
+    getPins: function () { return pins.slice(); },
+    pick: function (label) { if (onPin) onPin(label); },
+    pause: function (on) { paused = !!on; if (!on) { dirty = true; kick(); } },
+    /* Retour de la carte : le globe reprend au même endroit puis recule doucement */
+    fromMap: function (v) {
+      paused = false; if (full) toggleFull(false);
+      var k = Math.min(MAPK * .9, Math.max(.35, 512 * Math.pow(2, v.zoom) / (2 * Math.PI * M)));
+      tw = null; mode = 'free'; cur = { r: [-v.lon, -v.lat], k: k, y: cur.y }; dirty = true;
+      go({ r: cur.r.slice(), k: Math.max(1.2, k / 4), y: cur.y }, reduce ? 0 : 1100);
+    },
     /* écran courant : home = veille qui tourne ; today/list/who = atténué ; stats/data = figé */
     screen: function (tab) {
       if (full) toggleFull(false);
@@ -482,6 +500,7 @@
     tapAt: function (x, y) { return hitBeacon(x, y); },
     focus: function (z) {
       if (!z || z.lat == null) { focusP = null; focusRoute = ''; return; }
+      if (window.NPMap && NPMap.isOpen()) { NPMap.flyTo(z.lon, z.lat, z.exact ? 16 : 13); return; }
       if (full) toggleFull(false);
       focusP = [z.lon, z.lat]; focusRoute = z.route || ''; mode = 'focus'; glowT = performance.now();
       document.body.classList.add('globe-front');
@@ -495,7 +514,7 @@
     celebrate: function () { if (reduce) return; halo = { t0: performance.now() }; glowT = performance.now(); kick(); },
     lights: function (a, b, ms) { if (reduce || !ms) { lt = b; ltT = null; } else ltT = { a: a, b: b, ms: ms, t0: performance.now() }; kick(); },
     home: function () { focusP = null; focusRoute = ''; document.body.classList.remove('globe-front'); if (full) return; mode = 'home'; go(HOME(), 1100); },
-    intro: function () { cur = { r: [-60, -5], k: .3, y: .42 }; dirty = true; mode = 'intro'; go(at(15, 5, .45, .42), 1400, function () { go(HOME(), 1500, function () { mode = 'home'; }); }); }
+    intro: function () { if (window.NPMap) NPMap.close(); cur = { r: [-60, -5], k: .3, y: .42 }; dirty = true; mode = 'intro'; go(at(15, 5, .45, .42), 1400, function () { go(HOME(), 1500, function () { mode = 'home'; }); }); }
   };
   kick();
 })();

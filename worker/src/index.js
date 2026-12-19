@@ -66,20 +66,20 @@ async function sendMail(env, to, subject, text) {
   if (env.BREVO_API_KEY) {
     r = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST', headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ sender: { email: env.MAIL_FROM, name: 'Numérika Prospect' }, to: [{ email: to }], subject, textContent: text, htmlContent: html })
+      body: JSON.stringify({ sender: { email: env.MAIL_FROM, name: 'Pulse Work' }, to: [{ email: to }], subject, textContent: text, htmlContent: html })
     });
   } else {
     r = await fetch('https://api.resend.com/emails', {
       method: 'POST', headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: `Numérika Prospect <${env.MAIL_FROM}>`, to: [to], subject, text, html })
+      body: JSON.stringify({ from: `Pulse Work <${env.MAIL_FROM}>`, to: [to], subject, text, html })
     });
   }
   if (!r.ok) { console.error('mail', r.status, (await r.text()).slice(0, 300)); throw Object.assign(new Error('mail_failed'), { status: 502 }); }
 }
 const MAIL_TXT = {
-  verify: c => [`Ton code de confirmation : ${c}`, `Voici le code pour confirmer ton adresse e-mail dans Numérika Prospect :\n\n${c}\n\nIl expire dans ${CODE_MINUTES} minutes.\nSi tu n'as rien demandé, ignore ce message.`],
-  reset: c => [`Code pour changer ton mot de passe : ${c}`, `Quelqu'un (sans doute toi) veut changer le mot de passe de ton compte Numérika Prospect.\n\nCode : ${c}\n\nIl expire dans ${CODE_MINUTES} minutes.\nSi ce n'est pas toi, ignore ce message : ton mot de passe ne change pas.`],
-  login: (c, d) => [`Code de connexion : ${c}`, `Une connexion à ton compte Numérika Prospect est en cours${d ? ` (${d})` : ''}.\n\nCode : ${c}\n\nIl expire dans ${CODE_MINUTES} minutes.\nSi ce n'est pas toi, change ton mot de passe dans l'app (Réglages, Compte).`]
+  verify: c => [`Ton code de confirmation : ${c}`, `Voici le code pour confirmer ton adresse e-mail dans Pulse Work :\n\n${c}\n\nIl expire dans ${CODE_MINUTES} minutes.\nSi tu n'as rien demandé, ignore ce message.`],
+  reset: c => [`Code pour changer ton mot de passe : ${c}`, `Quelqu'un (sans doute toi) veut changer le mot de passe de ton compte Pulse Work.\n\nCode : ${c}\n\nIl expire dans ${CODE_MINUTES} minutes.\nSi ce n'est pas toi, ignore ce message : ton mot de passe ne change pas.`],
+  login: (c, d) => [`Code de connexion : ${c}`, `Une connexion à ton compte Pulse Work est en cours${d ? ` (${d})` : ''}.\n\nCode : ${c}\n\nIl expire dans ${CODE_MINUTES} minutes.\nSi ce n'est pas toi, change ton mot de passe dans l'app (Réglages, Compte).`]
 };
 async function newCode(env, user, purpose, device) {
   const now = Date.now();

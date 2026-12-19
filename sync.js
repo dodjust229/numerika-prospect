@@ -13,7 +13,7 @@
 
   const KIND = { prospects: 'p', calls: 'c', meta: 'm' };
   const STORE = { p: 'prospects', c: 'calls', m: 'meta' };
-  const SYNC_META = ['domains', 'seq', 'userName', 'bossPhone', 'dailyGoal', 'goalHist'];
+  const SYNC_META = ['domains', 'seq', 'userName', 'bossPhone', 'dailyGoal', 'goalHist', 'catalog', 'waTpl'];
   const LS = 'np-session';
 
   const st = { session: null, busy: false, lastOk: null, lastErr: '', pending: 0, timer: null, needsChoice: null };

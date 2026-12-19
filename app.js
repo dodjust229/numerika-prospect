@@ -1,4 +1,4 @@
-/* Numérika Prospect — suivi d'appels hors connexion. Données : IndexedDB, sur le téléphone uniquement. */
+/* Pulse Work (ex-Numérika Prospect) — suivi d'appels hors connexion. Données : IndexedDB, sur le téléphone uniquement. */
 'use strict';
 
 /* ---------- Constantes ---------- */
@@ -111,6 +111,7 @@ async function loadAll() {
   if (m.dailyGoal) S.dailyGoal = snapGoal(m.dailyGoal);
   S.goalHist = m.goalHist || {};
   S.catalog = Array.isArray(m.catalog) ? m.catalog : null;
+  S.waTpl = m.waTpl && typeof m.waTpl === 'object' ? m.waTpl : null;
   S.bossPhone = m.bossPhone || '';
   if (m.listFilters) LIST_KEYS.forEach(k => { if (m.listFilters[k] !== undefined) S[k] = m.listFilters[k]; });
   // Prénom : un téléphone qui avait déjà des données (avant ce champ) est celui de Kevin ; un téléphone neuf reste sans prénom.
@@ -195,7 +196,7 @@ function fmtWhen(iso, withDay = true) {
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
 function badge(st) { const s = STATUS[st] || STATUS.nouveau; return `<span class="badge ${s.cls}">${s.label}</span>`; }
-function callsOf(id) { return S.calls.filter(c => c.prospectId === id).sort((a, b) => b.at.localeCompare(a.at)); }
+function callsOf(id) { const l = S.calls.map((c, i) => [c, i]).filter(x => x[0].prospectId === id); return l.sort((a, b) => b[0].at.localeCompare(a[0].at) || b[1] - a[1]).map(x => x[0]); }
 const byId = id => S.prospects.find(p => p.id === id);
 function download(name, text, type) {
   const blob = new Blob([text], { type });
@@ -243,8 +244,8 @@ function nextMotiv() {
 }
 function viewGate() {
   return `<section class="gate"><div class="gate-card">
-    <div class="gate-logo">N</div>
-    <div class="gate-name">Numérika <span>Prospect</span></div>
+    <div class="gate-logo"><img src="icons/pw-mark-128.png" alt=""></div>
+    <div class="gate-name">Pulse <span>Work</span></div>
     <p class="gate-line">${esc(nextMotiv())}</p>
     <button class="gate-cta" data-act="authlogin">${NPPrefs.icon('user')}<span>Se connecter</span></button>
     <button class="gate-alt" data-act="authsignup">Créer un compte</button>
@@ -339,7 +340,7 @@ function prospectCard(p, extra = '') {
       <div class="name">${esc(p.name)}</div>
       <div class="meta">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div>
       ${phone ? `<div class="meta" style="margin-top:5px"><a class="a-call" style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:9px;text-decoration:none;font-weight:700" href="${telHref(phone)}" data-calling="${p.id}" data-phone="${esc(phone)}" aria-label="Appeler ${esc(p.name)}">📞 ${fmtPhone(phone)}</a></div>` : '<div class="meta">Aucun numéro</div>'}
-      <div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${badge(p.status)} ${due}${extra}</div>
+      <div style="margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">${badge(p.status)}${p.status === 'pasjoint' && p.misses >= MAX_TRIES ? `<span class="badge b-gray">${p.misses} essais</span>` : ''} ${due}${extra}</div>
       ${last ? `<div class="last">${last}</div>` : ''}
     </div></div>`;
 }
@@ -457,7 +458,7 @@ const normW = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, 
 let CITY_IX = null, cityLoad = null;
 function loadCities() {
   if (window.NP_CITIES || cityLoad) return cityLoad || Promise.resolve();
-  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=20'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
+  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=21'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
   return cityLoad.then(() => { globePins(); });
 }
 function cityIndex() {
@@ -545,7 +546,7 @@ function viewToday() {
         <div class="meta">${esc(next.domain)}${next.city ? ' · ' + esc(next.city) : ''}${next.nextAt && due.includes(next) ? ' · prévu ' + fmtWhen(next.nextAt) : ''}</div>
         ${next.lastSummary ? `<div class="last">${esc(next.lastSummary)}</div>` : ''}
         <div class="q-actions">
-          ${nextPhone ? `<a class="q-call" href="${telHref(nextPhone)}" data-calling="${next.id}" data-phone="${esc(nextPhone)}">${NPPrefs.icon('phone')}<span>Appeler ${fmtPhone(nextPhone)}</span></a>` : '<span class="meta">Aucun numéro</span>'}
+          ${nextPhone ? `<a class="q-call" href="${telHref(nextPhone)}" data-calling="${next.id}" data-phone="${esc(nextPhone)}">${NPPrefs.icon('phone')}<span>Appeler ${fmtPhone(nextPhone)}</span></a><a class="q-wa" href="${waHref(next.whatsapp || nextPhone)}" target="_blank" rel="noopener" data-calling="${next.id}" data-via="whatsapp" data-phone="${esc(next.whatsapp || nextPhone)}" aria-label="WhatsApp">${NPPrefs.icon('wa')}<span>WhatsApp</span></a>` : '<span class="meta">Aucun numéro</span>'}
           <button class="q-note" data-log="${next.id}">Noter le résultat</button>
         </div></div>` : `<div class="empty">${freshDom.length + due.length ? '' : 'File vide : tous tes prospects ont été traités. Les rappels reviendront ici à leur heure.'}</div>`}
     ${queue.length > 1 ? `<h2>File d'appels<span class="count">${queue.length - 1}</span></h2>
@@ -713,6 +714,7 @@ function viewStats() {
       ${perDay.map((n, i) => `<div class="bcol ${i === 6 ? 'now' : ''}"><span>${n}</span><i style="height:${Math.round(n / maxDay * 100)}px"></i>
         <small>${new Date(days[i] + 'T12:00').toLocaleDateString(NPPrefs.loc(), { weekday: 'short' }).slice(0, 3)}</small></div>`).join('')}
     </div><div class="note" style="margin-top:8px">${perDay.reduce((a, n) => a + n, 0)} appels sur 7 jours · moyenne ${(perDay.reduce((a, n) => a + n, 0) / 7).toFixed(1).replace('.', ',')} par jour</div></div>
+    ${bestHours()}
     <h2>Où en sont tes ${total} prospects</h2>
     <div class="card"><div class="donut-wrap"><div class="donut" style="background:conic-gradient(${(() => { let acc = 0; return grp.map(([g, , n]) => { const a0 = acc; acc += n / total * 100; return `var(--s-${gcls[g]}) ${a0}% ${acc}%`; }).join(','); })()})"><div><b>${total}</b><small>prospects</small></div></div>
       <div class="donut-legend">${grp.map(([g, l, n]) => `<span><i class="dot d-${gcls[g]}"></i>${n} ${l.split(' /')[0].toLowerCase()}</span>`).join('')}</div></div>
@@ -753,6 +755,7 @@ function viewSettings() {
       <div class="set-block"><div class="set-lbl">${I('lang')}<b>Langue</b></div><div data-notr>${seg('setlang', lg, [['fr', 'Français', ''], ['en', 'English', '']])}</div></div>
     </div>
     ${catalogCard()}
+    ${waCard()}
     ${window.NPSync ? NPSync.privacy() : ''}
     <h2>Mon profil</h2>
     <div class="card sec-actions">
@@ -760,7 +763,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Numérika Prospect · v16</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v17</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -793,7 +796,7 @@ function viewData() {
       <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Numérika Prospect · v12 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v17 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -815,7 +818,7 @@ function bindView() {
 document.addEventListener('click', async e => {
   const callLink = e.target.closest('[data-calling]');
   if (callLink) {
-    pendingCall = { id: callLink.dataset.calling, phone: normPhone(callLink.dataset.phone || ''), t: Date.now() };
+    pendingCall = { id: callLink.dataset.calling, ch: callLink.dataset.via === 'whatsapp' ? 'whatsapp' : 'sortant', phone: normPhone(callLink.dataset.phone || ''), t: Date.now() };
     try { localStorage.setItem('np-call', JSON.stringify(pendingCall)); } catch (e) {}
     return;
   }
@@ -846,6 +849,7 @@ const actions = {
   clientedit(t) { openClientEdit(t.dataset.id); },
   saleedit(t) { openSaleEdit(t.dataset.id, t.dataset.sale); },
   modedit(t) { openModEdit(t.dataset.id); },
+  waedit(t) { openWaEdit(t.dataset.id); },
   geo: () => useGeo(true),
   import: () => { const fi = $('#fileInput'); fi.value = ''; fi.click(); },
   template: () => download('modele-import-prospects.csv', TEMPLATE_CSV, 'text/csv;charset=utf-8'),
@@ -875,7 +879,7 @@ const actions = {
 function reportText(days) {
   const f = new Date(); f.setDate(f.getDate() - days + 1);
   const r = { from: dayKey(f), to: dayKey(new Date()) }, st = periodStats(r);
-  return [`*Rapport Numérika Prospect*${S.userName ? ' · ' + S.userName : ''}`,
+  return [`*Rapport Pulse Work*${S.userName ? ' · ' + S.userName : ''}`,
     days === 1 ? `Journée du ${rangeLabel(r)}` : `Semaine ${rangeLabel(r)}`, '',
     ...STAT_DEFS.map(([k, l]) => `${l} : ${k === 'calls' ? st.calls : st.lists[k].length}`), '',
     `Portefeuille : ${S.prospects.length} prospects, dont ${S.prospects.filter(p => p.status === 'nouveau').length} pas encore appelés`].join('\n');
@@ -903,7 +907,7 @@ function globePins() {
   S.prospects.forEach(p => {
     const z = zoneOf(p); if (z.lat == null || z.lon == null) return;
     const status = STATUS[p.status] ? p.status : 'nouveau';
-    pins.push({ label: p.id, name: p.name, zone: z.label, lat: z.lat, lon: z.lon, n: 1, color: colors[status] || colors.nouveau, status, exact: z.exact });
+    pins.push({ label: p.id, name: p.name, zone: z.label, lat: z.lat, lon: z.lon, n: 1, color: colors[status] || colors.nouveau, status, exact: z.exact, domain: p.domain || '' });
   });
   NPGlobe.setPins(pins);
 }
@@ -967,9 +971,10 @@ function openProspect(id) {
       <div style="flex:1;min-width:0"><div class="sh-title">${esc(p.name)}</div><div class="sh-sub">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
     <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}${p.rdvPlace && p.nextType === 'rdv' ? `<span class="note">· ${esc(p.rdvPlace)}</span>` : ''}${!zoneOf(p).exact ? '<span class="note">Repère approximatif · centre de la ville</span>' : ''}</div>
     ${(p.phones || []).map(n => `<div class="phone-line"><b>${fmtPhone(n)}</b><div class="acts">
-      <a class="a-call" href="${telHref(n)}" data-calling="${p.id}" data-phone="${esc(n)}" aria-label="Appeler">📞</a>
-      ${p.whatsapp && phoneKey(p.whatsapp) === phoneKey(n) ? `<a class="a-wa" href="${waHref(p.whatsapp)}" target="_blank" rel="noopener" aria-label="WhatsApp confirmé">💬</a>` : ''}</div></div>`).join('') || '<div class="note" style="margin-top:8px">Aucun numéro enregistré.</div>'}
-    ${p.whatsapp && !(p.phones || []).some(n => phoneKey(n) === phoneKey(p.whatsapp)) ? `<div class="phone-line"><b>WhatsApp · ${fmtPhone(p.whatsapp)}</b><div class="acts"><a class="a-wa" href="${waHref(p.whatsapp)}" target="_blank" rel="noopener" aria-label="Ouvrir WhatsApp confirmé">💬</a></div></div>` : ''}
+      <a class="a-call" href="${telHref(n)}" data-calling="${p.id}" data-phone="${esc(n)}" aria-label="Appeler">${NPPrefs.icon('phone')}</a>
+      <a class="a-wa" href="${waHref(n)}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(n)}" aria-label="WhatsApp">${NPPrefs.icon('wa')}</a></div></div>`).join('') || '<div class="note" style="margin-top:8px">Aucun numéro enregistré.</div>'}
+    ${p.whatsapp && !(p.phones || []).some(n => phoneKey(n) === phoneKey(p.whatsapp)) ? `<div class="phone-line"><b>WhatsApp · ${fmtPhone(p.whatsapp)}</b><div class="acts"><a class="a-wa" href="${waHref(p.whatsapp)}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(p.whatsapp)}" aria-label="WhatsApp">${NPPrefs.icon('wa')}</a></div></div>` : ''}
+    ${waNum(p) ? `<div class="wa-tpl">${WA_KEYS.map(k => `<a class="chip sm" href="${waHref(waNum(p))}?text=${encodeURIComponent(waText(k, p))}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(waNum(p))}">${NPPrefs.icon('wa')}${esc(waTpl()[k].name)}</a>`).join('')}</div>` : ''}
     <button class="btn primary block" style="margin-top:12px;padding:16px" data-log="${p.id}">✍ Noter un appel</button>
     <div class="grid2" style="margin-top:8px">
       <button class="btn" id="btnVcf1">👤 Ajouter aux contacts</button>
@@ -1016,7 +1021,7 @@ function openProspect(id) {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && pendingCall && Date.now() - pendingCall.t > 3000) {
     const pc = pendingCall; pendingCall = null; try { localStorage.removeItem('np-call'); } catch (e) {}
-    openLog(pc.id, 'sortant', pc.phone);
+    openLog(pc.id, pc.ch || 'sortant', pc.phone, true);
   }
 });
 
@@ -1027,13 +1032,15 @@ function statusTrail(p) {
   if (!steps.length) return '';
   return `<div class="trail">${steps.map(([at, st]) => `<span>${badge(st)}<small>${fmtWhen(at)}</small></span>`).join('<i>›</i>')}</div>`;
 }
-function openLog(id, channel = 'sortant', phone) {
+/* Au retour d'un appel (quick) : un appui sur le résultat enregistre ; pour un rappel, un appui sur l'heure. */
+function openLog(id, channel = 'sortant', phone, quick = false) {
   const p = byId(id); if (!p) return;
   setTimeout(() => { S.openId = id; saveView(); }, 0);
   const st = { outcome: null, channel, phone: phone || (p.phones || [])[0] || '' };
   openSheet(`
-    <div class="sh-title">Noter l'appel</div>
+    <div class="sh-title">${quick ? 'Résultat de l\'appel' : 'Noter l\'appel'}</div>
     <div class="sh-sub">n°${p.num} · ${esc(p.name)}</div>
+    ${quick ? `<div class="field"><textarea id="logSumQ" class="sum-q" rows="1" placeholder="Résumé (facultatif)"></textarea></div>` : ''}
     <div class="chips" style="margin-top:12px">${Object.entries(CHANNELS).map(([k, l]) => `<button class="chip ${k === st.channel ? 'on' : ''}" data-ch="${k}">${l}</button>`).join('')}</div>
     ${(p.phones || []).length > 1 ? `<div class="field"><label>Numéro utilisé</label><select id="logPhone">${p.phones.map(n => `<option value="${n}" ${n === st.phone ? 'selected' : ''}>${fmtPhone(n)}</option>`).join('')}</select></div>` : ''}
     <div class="field"><label>Résultat de l'appel</label>
@@ -1049,23 +1056,70 @@ function openLog(id, channel = 'sortant', phone) {
     const b = e.target.closest('[data-oc],[data-ch],[data-quick],[data-when]'); if (!b) return;
     e.stopPropagation();
     if (b.dataset.ch) { st.channel = b.dataset.ch; panel.querySelectorAll('[data-ch]').forEach(x => x.classList.toggle('on', x === b)); }
-    if (b.dataset.oc) { st.outcome = b.dataset.oc; panel.querySelectorAll('[data-oc]').forEach(x => x.classList.toggle('on', x === b)); renderWhen(st.outcome); }
+    if (b.dataset.oc) {
+      st.outcome = b.dataset.oc; panel.querySelectorAll('[data-oc]').forEach(x => x.classList.toggle('on', x === b)); renderWhen(st.outcome);
+      const nd = OUT[st.outcome].needs; if (quick && nd !== 'callback' && nd !== 'rdv') return save();
+    }
     if (b.dataset.quick) { const ta = $('#logSum'); ta.value = (ta.value.trim() ? ta.value.trim() + '. ' : '') + b.dataset.quick; ta.focus(); }
-    if (b.dataset.when) { $('#logWhen').value = quickWhen(b.dataset.when); panel.querySelectorAll('[data-when]').forEach(x => x.classList.toggle('on', x === b)); }
+    if (b.dataset.when) { $('#logWhen').value = quickWhen(b.dataset.when); panel.querySelectorAll('[data-when]').forEach(x => x.classList.toggle('on', x === b)); if (quick && OUT[st.outcome].needs === 'callback') return save(); }
   };
-  $('#btnSaveLog').onclick = async () => {
+  let saving = false;
+  async function save() {
+    if (saving) return;
     if (!st.outcome) { toast("Choisis d'abord le résultat de l'appel"); return; }
     const o = OUT[st.outcome];
-    const when = $('#logWhen') ? $('#logWhen').value : '';
+    let when = $('#logWhen') ? $('#logWhen').value : '';
     if ((o.needs === 'callback' || o.needs === 'rdv') && !when) { toast(o.needs === 'rdv' ? 'Indique la date du rendez-vous' : 'Indique quand rappeler'); return; }
+    saving = true;
+    const sum = [$('#logSumQ') ? $('#logSumQ').value.trim() : '', $('#logSum').value.trim()].filter(Boolean).join('. ');
     const call = { id: uid(), prospectId: p.id, at: localISO(new Date()), channel: st.channel, phone: $('#logPhone') ? $('#logPhone').value : st.phone,
-      outcome: st.outcome, summary: $('#logSum').value.trim(), nextAt: when || null, place: $('#logPlace') ? $('#logPlace').value.trim() : '' };
+      outcome: st.outcome, summary: sum, nextAt: when || null, place: $('#logPlace') ? $('#logPlace').value.trim() : '' };
+    /* Sans réponse : relance automatique le lendemain à une autre heure ; au 3e essai la fiche sort de la file */
+    let msg = 'Appel enregistré ✓';
+    if (st.outcome === 'pasrepondu' && !when) {
+      const tries = missStreak(p.id) + 1;
+      if (tries < MAX_TRIES) { call.nextAt = retryAt(p.id); call.auto = 1; msg = 'Relance ' + fmtWhen(call.nextAt); }
+      else msg = 'Sorti de la file · ' + MAX_TRIES + ' essais sans réponse';
+    }
     const before = S.calls.filter(c => c.at.slice(0, 10) === call.at.slice(0, 10) && isCall(c)).length;
     await put('calls', call); S.calls.push(call);
     await recompute(p);
-    closeSheet(); render(); toast('Appel enregistré ✓');
+    closeSheet(); render(); toast(msg);
     globeReact(p, before, before + (isCall(call) ? 1 : 0));
-  };
+  }
+  $('#btnSaveLog').onclick = save;
+}
+const MAX_TRIES = 3;
+/* Nombre de « pas répondu » à la suite (depuis le dernier vrai contact) */
+function missStreak(id) {
+  let n = 0;
+  for (const c of callsOf(id)) { if (c.outcome === 'note') continue; if (c.outcome === 'pasrepondu') n++; else break; }
+  return n;
+}
+/* Créneau de relance : demain (lundi si dimanche), à une heure pas encore essayée, la meilleure selon le journal */
+const RETRY_SLOTS = [9, 11, 14, 16, 18];
+function retryAt(id) {
+  const miss = callsOf(id).filter(c => c.outcome === 'pasrepondu').slice(0, 4);
+  const tried = new Set([...miss.map(c => +c.at.slice(11, 13)), ...miss.filter(c => c.nextAt).map(c => +c.nextAt.slice(11, 13))]);
+  tried.add(new Date().getHours());
+  const rate = hourRates();
+  const ok = RETRY_SLOTS.filter(h => ![...tried].some(t => Math.abs(t - h) <= 1));
+  const pool = ok.length ? ok : RETRY_SLOTS;
+  const score = h => { const r = rate[h]; return r && r.n >= 5 ? r.ok / r.n : -1; };
+  const h = pool.slice().sort((a, b) => score(b) - score(a) || pool.indexOf(a) - pool.indexOf(b))[0];
+  const d = new Date(); d.setDate(d.getDate() + 1); if (d.getDay() === 0) d.setDate(d.getDate() + 1); d.setHours(h, 0, 0, 0);
+  return localISO(d);
+}
+/* Taux de décroché par heure, tiré du journal (appels sortants) */
+const REACHED = ['rappeler', 'interesse', 'grille', 'rdv', 'pasinteresse', 'equipe', 'client', 'paye'];
+function hourRates(days) {
+  const from = days ? Date.now() - days * 864e5 : 0, r = {};
+  S.calls.forEach(c => {
+    if (c.channel === 'entrant' || !isCall(c) || c.outcome === 'invalide') return;
+    if (from && new Date(c.at).getTime() < from) return;
+    const h = +c.at.slice(11, 13); const x = r[h] || (r[h] = { n: 0, ok: 0 }); x.n++; if (REACHED.includes(c.outcome)) x.ok++;
+  });
+  return r;
 }
 function renderWhen(k) {
   const o = OUT[k], box = $('#whenBox');
@@ -1104,7 +1158,7 @@ function derive(p) {
   }
   if (CLOSED.includes(status) && nextType !== 'rdv') { nextAt = null; nextType = null; }
   const last = calls[0];
-  return { status, nextAt, nextType, rdvPlace: place, lastCallAt: last ? last.at : null,
+  return { status, nextAt, nextType, rdvPlace: place, lastCallAt: last ? last.at : null, misses: status === 'pasjoint' ? missStreak(p.id) : 0,
     lastSummary: last ? (OUT[last.outcome]?.label || '') + (last.summary ? ' · ' + last.summary : '') : '' };
 }
 
@@ -1303,8 +1357,8 @@ function vcard(list) {
     return ['BEGIN:VCARD', 'VERSION:3.0', `N:${vEsc(fn)};;;;`, `FN:${vEsc(fn)}`, `ORG:${vEsc(p.name)}`,
       ...p.phones.map(n => `TEL;TYPE=WORK,VOICE:${vcfTel(n)}`),
       ...(p.email ? [`EMAIL;TYPE=WORK:${p.email}`] : []),
-      `CATEGORIES:Prospects Numérika,${vEsc(p.domain)}`,
-      `NOTE:${vEsc(`Fiche n°${p.num} · ${p.domain}${p.city ? ' · ' + p.city : ''} · ajouté depuis Numérika Prospect`)}`,
+      `CATEGORIES:Prospects Pulse Work,${vEsc(p.domain)}`,
+      `NOTE:${vEsc(`Fiche n°${p.num} · ${p.domain}${p.city ? ' · ' + p.city : ''} · ajouté depuis Pulse Work`)}`,
       'END:VCARD'].join('\r\n');
   }).join('\r\n') + '\r\n';
 }
@@ -1439,6 +1493,53 @@ function openSaleEdit(id, saleId) {
   };
   if ($('#slDel')) $('#slDel').onclick = async () => { if (!confirm('Supprimer cette vente ?')) return; p.sales = (p.sales || []).filter(x => x.id !== s.id); await saveP(p); openProspect(p.id); render(); toast('Vente supprimée'); };
 }
+/* Meilleures heures : taux de décroché par heure (30 derniers jours, sinon tout le journal) */
+function bestHours() {
+  let r = hourRates(30), tot = Object.values(r).reduce((a, x) => a + x.n, 0);
+  if (tot < 15) { r = hourRates(); tot = Object.values(r).reduce((a, x) => a + x.n, 0); }
+  const hs = Object.keys(r).map(Number).filter(h => r[h].n >= 2).sort((a, b) => a - b);
+  if (tot < 8 || !hs.length) return `<h2>Meilleures heures</h2><div class="card"><div class="note">Pas encore assez d'appels</div></div>`;
+  const rate = h => r[h].ok / r[h].n;
+  const top = hs.filter(h => r[h].n >= 3).sort((a, b) => rate(b) - rate(a)).slice(0, 2);
+  return `<h2>Meilleures heures${top.length ? `<span class="count">${top.map(h => h + ' h').join(' · ')}</span>` : ''}</h2>
+    <div class="card hours">${hs.map(h => `<div class="hr-row ${top.includes(h) ? 'best' : ''}"><b>${h} h</b><div class="bar"><i style="width:${Math.round(rate(h) * 100)}%"></i></div><span>${Math.round(rate(h) * 100)} %<small>${r[h].n}</small></span></div>`).join('')}</div>`;
+}
+/* ---------- Messages WhatsApp prêts (rien ne part sans appuyer sur Envoyer dans WhatsApp) ---------- */
+const WA_KEYS = ['intro', 'grille', 'relance'];
+const WA_DEFAULT = {
+  intro: { name: 'Présentation', text: "Bonjour {contact}, ici {moi}. Je vous écris au sujet de {entreprise} : j'aide les entreprises du domaine {domaine} à attirer plus de clients grâce à un site web et une présence en ligne soignée. Je peux vous montrer quelques exemples ?" },
+  grille: { name: 'Grille tarifaire', text: 'Bonjour {contact}, comme convenu, voici notre grille tarifaire pour {entreprise}. Je reste disponible pour en parler au moment qui vous arrange.' },
+  relance: { name: 'Relance', text: 'Bonjour {contact}, je reviens vers vous pour {entreprise}. Avez-vous pu regarder ma proposition ? Je peux vous appeler quand vous voulez.' }
+};
+const waTpl = () => Object.fromEntries(WA_KEYS.map(k => [k, Object.assign({}, WA_DEFAULT[k], (S.waTpl || {})[k] || {})]));
+const waNum = p => p.whatsapp || (p.phones || [])[0] || '';
+function waText(k, p) {
+  const c = (p.client && p.client.resp) || '';
+  let t = waTpl()[k].text;
+  if (!S.userName) t = t.replace(/,? ?(ici|je suis|c'est) \{moi\}[.,!]?/gi, '.');
+  return t
+    .replace(/ ?\{contact\}/g, c ? ' ' + c : '').replace(/\{entreprise\}/g, p.name || '').replace(/\{domaine\}/g, (p.domain || '').toLowerCase())
+    .replace(/ ?\{moi\}/g, S.userName ? ' ' + S.userName : '').replace(/ici\./, 'ici.').replace(/\s+([,.])/g, '$1').replace(/Bonjour,? /, c ? 'Bonjour ' : 'Bonjour, ').trim();
+}
+function waCard() {
+  const t = waTpl();
+  return `<h2>Messages WhatsApp</h2><div class="card set-card">
+    ${WA_KEYS.map(k => `<button class="set-row" data-act="waedit" data-id="${k}"><span><b>${esc(t[k].name)}</b><small>${esc(t[k].text.slice(0, 70))}…</small></span>${NPPrefs.icon('arrow')}</button>`).join('')}</div>`;
+}
+function openWaEdit(k) {
+  const m = waTpl()[k]; if (!m) return;
+  openSheet(`<div class="sh-title">${esc(m.name)}</div>
+    <div class="field"><label for="waName">Nom</label><input id="waName" value="${esc(m.name)}"></div>
+    <div class="field"><label for="waText">Message</label><textarea id="waText" rows="6">${esc(m.text)}</textarea>
+      <div class="quick">${['{entreprise}', '{contact}', '{domaine}', '{moi}'].map(v => `<button class="chip sm" type="button" data-wv="${v}">${v}</button>`).join('')}</div></div>
+    <button class="btn primary block" id="waSave">Enregistrer</button>
+    <button class="btn ghost block" id="waReset">Texte d'origine</button>
+    <button class="btn ghost block" data-close>Annuler</button>`);
+  $('#sheetBody').querySelectorAll('[data-wv]').forEach(b => b.onclick = e => { e.stopPropagation(); const ta = $('#waText'), i = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, i) + b.dataset.wv + ta.value.slice(ta.selectionEnd ?? i); ta.focus(); });
+  const store = async row => { const all = Object.assign({}, S.waTpl || {}); if (row) all[k] = row; else delete all[k]; S.waTpl = all; await saveMeta('waTpl', all); closeSheet(); render(); };
+  $('#waSave').onclick = async () => { const text = $('#waText').value.trim(); if (!text) return toast('Le message est vide'); await store({ name: $('#waName').value.trim() || WA_DEFAULT[k].name, text }); toast('Message enregistré ✓'); };
+  $('#waReset').onclick = async () => { await store(null); toast("Texte d'origine remis"); };
+}
 function catalogCard() {
   return `<h2>Catalogue des prestations</h2><div class="card set-card">
     ${catalog().map(m => `<button class="set-row" data-act="modedit" data-id="${m.id}"><span><b>${esc(m.name)}</b><small>${esc(m.cat || '')} · ${m.price ? money(m.price) : 'prix à définir'}${m.avail === false ? ' · indisponible' : ''}</small></span>${NPPrefs.icon('arrow')}</button>`).join('')}
@@ -1504,7 +1605,7 @@ function scoringMoney(r) {
   if (!isLocked() && !introOn && recent && start === last.tab) {
     if (last.y) requestAnimationFrame(() => window.scrollTo(0, last.y));
     let pc = null; try { pc = JSON.parse(localStorage.getItem('np-call') || 'null'); localStorage.removeItem('np-call'); } catch (e) {}
-    if (pc && byId(pc.id) && Date.now() - pc.t > 3000 && Date.now() - pc.t < 2 * 36e5) openLog(pc.id, 'sortant', pc.phone);
+    if (pc && byId(pc.id) && Date.now() - pc.t > 3000 && Date.now() - pc.t < 2 * 36e5) openLog(pc.id, pc.ch || 'sortant', pc.phone, true);
     else if (last.open && byId(last.open)) openProspect(last.open);
   }
   if ('serviceWorker' in navigator) {

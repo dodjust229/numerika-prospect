@@ -2,7 +2,7 @@
    Les noms d'entreprises, numéros et notes saisis restent tels quels. */
 window.NP_EN = {
   // En-tête, barre du bas, accueil
-  "Numérika Prospect · Suivi d'appels": 'Numérika Prospect · Call tracker', "Revenir à l'accueil": 'Back to home', 'Nouveau prospect': 'New prospect', 'Réglages': 'Settings',
+  "Pulse Work · Suivi d'appels": 'Pulse Work · Call tracker', "Revenir à l'accueil": 'Back to home', 'Nouveau prospect': 'New prospect', 'Réglages': 'Settings',
   "Aujourd'hui": 'Today', 'Prospects': 'Prospects', 'Qui appelle ?': 'Who is calling?', 'Stats': 'Stats', 'Données': 'Data',
   'Accéder à mon espace': 'Open my workspace', 'Objectif du jour': "Today's goal", 'Globe interactif': 'Interactive globe',
   'Glissez pour tourner · touchez un repère · bouton globe pour explorer': 'Drag to spin · tap a marker · globe button to explore',
