@@ -265,6 +265,21 @@ function introDue() {
   let day = '', act = 0; try { day = localStorage.getItem('np-intro-day') || ''; act = +localStorage.getItem('np-active') || 0; } catch (e) {}
   return day !== dayKey(new Date()) || Date.now() - act > IDLE_MS;
 }
+/* Ouverture courte « Pulse » : au lancement et au retour après 15 min d'absence ; on revient exactement où on était. */
+const SPLASH_IDLE = 15 * 6e4;
+function splash(ms, el) {
+  if (!el) {
+    if ($('#boot')) return;
+    el = document.createElement('div'); el.id = 'boot'; el.className = 'boot';
+    el.innerHTML = `<button class="intro-skip" type="button">Passer</button><div class="boot-core"><i class="boot-ring"></i><i class="boot-ring r2"></i><div class="boot-mark"><img src="icons/pw-mark-128.png" alt=""></div><div class="boot-name">PULSE <span>WORK</span></div><div class="boot-bar"><i></i></div></div>`;
+    document.body.appendChild(el);
+  }
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ms = Math.min(ms, 400);
+  el.style.setProperty('--d', ms + 'ms');
+  const done = () => { clearTimeout(t); el.onclick = null; el.classList.add('out'); setTimeout(() => el.remove(), 380); };
+  const t = setTimeout(done, ms);
+  el.onclick = done;
+}
 let introOn = false;
 function playIntro() {
   if (introOn || isLocked()) return;
@@ -273,6 +288,7 @@ function playIntro() {
   const reduceM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const d = new Date(), date = d.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' });
   const el = document.createElement('div'); el.id = 'intro'; el.className = 'intro' + (reduceM ? ' fast' : '');
+  if ($('#boot')) $('#boot').remove();
   el.innerHTML = `<button class="intro-skip" data-intro="skip">Passer</button>
     <div class="intro-txt"><div class="intro-date">${esc(date)}</div><h1 class="intro-msg">${esc(nextMotiv())}</h1></div>
     <button class="intro-cta" data-intro="go"><span>ACCÉDER À MON ESPACE</span>${NPPrefs.icon('arrow')}</button>`;
@@ -305,7 +321,10 @@ setInterval(() => {
 }, 60000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { markActive(); return; }
+  let act = 0; try { act = +localStorage.getItem('np-active') || 0; } catch (e) {}
   if (!isLocked() && introDue() && $('#sheet').classList.contains('hidden')) { S.tab = 'home'; render(); playIntro(); }
+  else if (!isLocked() && !introOn && !pendingCall && Date.now() - act >= SPLASH_IDLE) splash(1100);
+  markActive();
 });
 
 /* ---------- Rendu principal ---------- */
@@ -458,7 +477,7 @@ const normW = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, 
 let CITY_IX = null, cityLoad = null;
 function loadCities() {
   if (window.NP_CITIES || cityLoad) return cityLoad || Promise.resolve();
-  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=21'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
+  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=22'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
   return cityLoad.then(() => { globePins(); });
 }
 function cityIndex() {
@@ -763,7 +782,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v17</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v17.1</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -796,7 +815,7 @@ function viewData() {
       <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v17 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v17.1 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -1600,8 +1619,11 @@ function scoringMoney(r) {
   S.tab = start;
   if (start !== 'home') history.pushState({ tab: start }, '', '#' + start);
   render();
-  if (isLocked()) wasLocked = true;
+  const boot = $('#boot');
+  let callBack = false; try { const c = JSON.parse(localStorage.getItem('np-call') || 'null'); callBack = !!(c && Date.now() - c.t < 2 * 36e5); } catch (e) {}
+  if (isLocked()) { wasLocked = true; if (boot) splash(Math.max(450, 1400 - performance.now()), boot); }
   else if (introDue()) { S.tab = 'home'; render(); playIntro(); }
+  else if (boot) splash(callBack ? 250 : Math.max(600, 1500 - performance.now()), boot);
   if (!isLocked() && !introOn && recent && start === last.tab) {
     if (last.y) requestAnimationFrame(() => window.scrollTo(0, last.y));
     let pc = null; try { pc = JSON.parse(localStorage.getItem('np-call') || 'null'); localStorage.removeItem('np-call'); } catch (e) {}

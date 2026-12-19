@@ -151,3 +151,10 @@ Nouveau nom affiché : **Pulse Work** (titre, manifeste, écran de connexion, en
 - Catalogue désormais synchronisé (meta `catalog` ajoutée à la synchro).
 - Tests : 21 tests jsdom v17 (nom, WhatsApp, un geste, relances, 3 essais, messages, Réglages, meilleures heures) ; 12 tests de la carte avec MapLibre simulé (couches, liens de niche, attribution, fondu, toucher, retour au globe, hors ligne) ; rendu du globe côté nuit ; 59 tests précédents toujours bons. `t/run.js` (synchro sur Worker local) est à réécrire depuis l'écran de connexion obligatoire.
 - Non testé : vraie carte sur téléphone (les serveurs de tuiles ne sont pas joignables depuis l'environnement de test), fluidité de la carte sur Android d'entrée de gamme.
+
+## Pulse Work v17.1 (19/12/2026) — cache `numerika-prospect-v22`
+Demande de Kevin : plus d'ouverture brute sur l'interface.
+- Ouverture courte « Pulse » : logo (globe et ordinateur), deux ondes, PULSE WORK, fine barre de progression, bouton Passer (ou toucher l'écran). Affichée dès le chargement (dans index.html, donc avant même le JavaScript), environ 1,5 s au lancement, puis on retombe exactement sur l'écran quitté.
+- Retour dans l'app après 15 min d'absence : la même animation en version courte (1,1 s), même écran, même fiche ouverte.
+- Pas d'animation au retour d'un appel (la feuille de résultat passe d'abord) ni après une absence de moins de 15 min. La grande animation du matin (premier lancement du jour ou plus de 3 h d'absence) reste inchangée.
+- Tests : 10 tests (ouverture, retour à l'écran quitté, Passer, retour après 16 min, pas d'animation après 2 min, retour d'appel) ; toutes les suites précédentes bonnes.

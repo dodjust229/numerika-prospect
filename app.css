@@ -486,3 +486,21 @@ body.map-on #globeBtn{display:none}
 html.theme-light body:not(.is-home) .wa-tpl .chip{color:#16794a;background:rgba(47,193,113,.10)}
 .logo img,.gate-logo img{width:100%;height:100%;border-radius:inherit;display:block;object-fit:cover}
 .logo:has(img),.gate-logo:has(img){background:#050c1c;overflow:hidden}
+/* ---------- Ouverture courte Pulse ---------- */
+.boot{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:radial-gradient(80% 60% at 50% 45%,#0f2a4f 0,#050c1c 60%,#02060f 100%);transition:opacity .35s ease;cursor:pointer}
+.boot.out{opacity:0;pointer-events:none}
+.boot-core{position:relative;display:grid;justify-items:center;gap:18px}
+.boot-mark{position:relative;width:96px;height:96px;border-radius:50%;overflow:hidden;box-shadow:0 0 44px rgba(56,217,245,.5);animation:bootIn .6s cubic-bezier(.2,.8,.2,1) both}
+.boot-mark img{width:100%;height:100%;object-fit:cover;display:block}
+.boot-ring{position:absolute;top:0;left:50%;width:96px;height:96px;margin-left:-48px;border-radius:50%;border:2px solid rgba(127,233,255,.75);opacity:0;animation:bootRing 1.5s ease-out .15s infinite}
+.boot-ring.r2{animation-delay:.65s}
+.boot-name{font-weight:800;letter-spacing:6px;font-size:15px;color:#eafaff;opacity:0;animation:bootTxt .5s .25s ease both}
+.boot-name span{color:#7fe9ff}
+.boot-bar{width:120px;height:2px;border-radius:2px;background:rgba(127,233,255,.15);overflow:hidden}
+.boot-bar i{display:block;height:100%;background:linear-gradient(90deg,#7fe9ff,#b69bff);transform-origin:left;animation:bootBar var(--d,1.5s) linear both}
+.boot .intro-skip{z-index:2}
+@keyframes bootIn{from{opacity:0;transform:scale(.82)}to{opacity:1;transform:none}}
+@keyframes bootRing{0%{opacity:.8;transform:scale(1)}100%{opacity:0;transform:scale(2.3)}}
+@keyframes bootTxt{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes bootBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){.boot-ring{display:none}.boot-mark,.boot-name,.boot-bar i{animation:none;opacity:1}}
