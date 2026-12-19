@@ -158,3 +158,14 @@ Demande de Kevin : plus d'ouverture brute sur l'interface.
 - Retour dans l'app après 15 min d'absence : la même animation en version courte (1,1 s), même écran, même fiche ouverte.
 - Pas d'animation au retour d'un appel (la feuille de résultat passe d'abord) ni après une absence de moins de 15 min. La grande animation du matin (premier lancement du jour ou plus de 3 h d'absence) reste inchangée.
 - Tests : 10 tests (ouverture, retour à l'écran quitté, Passer, retour après 16 min, pas d'animation après 2 min, retour d'appel) ; toutes les suites précédentes bonnes.
+
+## Pulse Work v17.2 (19/12/2026) — cache `numerika-prospect-v23`
+Corrections demandées par Kevin.
+- Thèmes : en thème clair, la Terre est toujours éclairée en plein jour (plus de face nuit sombre qui se confond avec le fond clair) et reste visible en fond des pages de travail (38 %) ; en thème sombre, jour et nuit réels gardés, côté nuit lisible (v17). Le ciel sombre ajouté en v17 au thème clair est retiré.
+- Globe en arrière-plan : il tourne lentement sur tous les écrans (0,35 °/s sur les pages de travail, 0,7 °/s sur l'accueil), image réduite à ~16 par seconde hors accueil pour la batterie ; un geste libre ne fige plus le globe quand on change d'écran.
+- Plus de petit bouton globe flottant. Le bouton central « Qui appelle ? » prend un style globe : vraie Terre en miniature, reflet, halo qui respire doucement, combiné blanc par-dessus. Même fonction.
+- Plus de phrases sur le globe : la consigne sous le globe de l'accueil et le texte « Centre de Cotonou / Ma position » sous le point de départ sont retirés.
+- Carte : toucher un pays ouvre la carte détaillée cadrée sur tout ce pays (dès qu'il y a du réseau) ; au pincement, la carte prend le relais plus tôt (k ≥ 9, environ le niveau d'un pays). On revient au globe en dézoomant nettement sous le cadrage de départ. Couverture des tuiles vérifiée : planète entière (OpenFreeMap, zoom 0 à 14). Styles de la carte validés avec la spécification MapLibre.
+- Ouverture plus fluide : à la fin de l'animation Pulse, le logo grandit et se dissout pendant que le fond s'efface en 0,75 s, l'écran remonte en fondu et le globe arrive en douceur (léger zoom et rotation).
+- Tests : 16 tests de la carte (dont pays cadré et retour au globe), 10 tests de l'ouverture, 21 tests v17, suites précédentes bonnes.
+- Non testé : vraie carte sur téléphone, fluidité réelle sur Android.

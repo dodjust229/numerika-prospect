@@ -371,12 +371,10 @@ html.theme-light body:not(.is-home){
   background:linear-gradient(180deg,#f7faff,#eaf1fb);color:var(--text)
 }
 html.theme-light body:not(.is-home)::after{display:none}
-/* Thème clair : le globe vit toujours dans sa nuit étoilée. Sur les pages de travail il s'efface ; dès qu'il passe devant (fiche, plein écran) un ciel profond l'accompagne. */
-html.theme-light body:not(.is-home):not(.globe-front):not(.globe-full) #globe,html.theme-light body:not(.is-home):not(.globe-front):not(.globe-full) #globe-gl{opacity:0;visibility:hidden;transition:opacity .5s ease,visibility 0s .5s}
-html.theme-light body.globe-front:not(.is-home)::before,html.theme-light body.globe-full:not(.is-home)::before{content:"";position:fixed;inset:0;z-index:2;pointer-events:none;background:radial-gradient(90% 60% at 50% 22%,#0f2a4f 0,#071630 45%,#030915 100%);animation:skyIn .5s ease both}
-html.theme-light body.globe-full:not(.is-home)::before{z-index:53}
+/* Thème clair : la Terre est éclairée en plein jour (globe.js), visible sur le fond clair, discrète sur les pages de travail. */
+html.theme-light body:not(.is-home) #globe,html.theme-light body:not(.is-home) #globe-gl{opacity:.38}
+html.theme-light body.globe-front:not(.is-home) #globe,html.theme-light body.globe-front:not(.is-home) #globe-gl,html.theme-light body.globe-full #globe,html.theme-light body.globe-full #globe-gl{opacity:1}
 html.theme-light body.globe-front:not(.is-home) .sheet-backdrop{background:linear-gradient(180deg,rgba(3,7,18,0) 0,rgba(3,7,18,0) 18vh,rgba(3,7,18,.35) 24vh)}
-@keyframes skyIn{from{opacity:0}to{opacity:1}}
 html.theme-light body:not(.is-home) .top{border-bottom-color:var(--line)}
 html.theme-light body:not(.is-home) .pros .last,html.theme-light body:not(.is-home) .donut-legend,html.theme-light body:not(.is-home) .h-pitch{color:#3b4a66}
 html.theme-light body:not(.is-home) input,html.theme-light body:not(.is-home) select,html.theme-light body:not(.is-home) textarea{background:#fff;color:var(--text);border-color:var(--line)}
@@ -504,3 +502,15 @@ html.theme-light body:not(.is-home) .wa-tpl .chip{color:#16794a;background:rgba(
 @keyframes bootTxt{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes bootBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @media (prefers-reduced-motion:reduce){.boot-ring{display:none}.boot-mark,.boot-name,.boot-bar i{animation:none;opacity:1}}
+/* ---------- v17.2 : bouton central en globe, ouverture plus fluide ---------- */
+.bottom button.who .ico{position:relative;overflow:visible;background:url(icons/pw-orb-128.png) center/cover no-repeat;color:#fff;box-shadow:0 0 0 5px var(--surf-b),0 0 18px rgba(56,217,245,.55),0 10px 22px -8px rgba(0,0,0,.8)}
+.bottom button.who .ico::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:1px solid rgba(127,233,255,.55);animation:orbHalo 4.5s ease-in-out infinite;pointer-events:none}
+.bottom button.who .ico .ic{width:21px;height:21px;stroke-width:2.1;filter:drop-shadow(0 1px 3px rgba(0,10,30,.9))}
+@keyframes orbHalo{0%,100%{opacity:.35;transform:scale(1)}50%{opacity:.9;transform:scale(1.06)}}
+@media (prefers-reduced-motion:reduce){.bottom button.who .ico::after{animation:none}}
+.boot{transition:opacity .75s cubic-bezier(.4,0,.2,1)}
+.boot .boot-core{transition:transform .75s cubic-bezier(.4,0,.2,1),opacity .55s ease,filter .75s ease}
+.boot.out .boot-core{transform:scale(1.18);opacity:0;filter:blur(6px)}
+body.reveal #app{animation:appIn .7s cubic-bezier(.2,.8,.2,1) both}
+@keyframes appIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){body.reveal #app{animation:none}}

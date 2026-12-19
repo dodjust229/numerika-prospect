@@ -276,7 +276,11 @@ function splash(ms, el) {
   }
   if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ms = Math.min(ms, 400);
   el.style.setProperty('--d', ms + 'ms');
-  const done = () => { clearTimeout(t); el.onclick = null; el.classList.add('out'); setTimeout(() => el.remove(), 380); };
+  const done = () => {
+    clearTimeout(t); el.onclick = null; el.classList.add('out');
+    document.body.classList.add('reveal'); if (window.NPGlobe && NPGlobe.arrive) NPGlobe.arrive(1300);
+    setTimeout(() => { el.remove(); document.body.classList.remove('reveal'); }, 800);
+  };
   const t = setTimeout(done, ms);
   el.onclick = done;
 }
@@ -399,7 +403,7 @@ function viewHome() {
   const next = h.rdvs[0];
   const tile = (k, ic, n, label, sub, tone = '') => `<button class="h-tile ${tone}" data-hw="${k}"><span class="h-ic">${I(ic)}</span><b>${n}</b><span>${label}</span><small>${sub}</small></button>`;
   return `<section class="home">
-    <div class="globe-stage" role="img" aria-label="Globe interactif"><span>Glissez pour tourner · touchez un repère · bouton globe pour explorer</span></div>
+    <div class="globe-stage" role="img" aria-label="Globe interactif"></div>
     <div class="h-intro">
       <div class="h-date">${now.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <h1 class="h-hello">${homeGreeting(h)}</h1>
@@ -477,7 +481,7 @@ const normW = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, 
 let CITY_IX = null, cityLoad = null;
 function loadCities() {
   if (window.NP_CITIES || cityLoad) return cityLoad || Promise.resolve();
-  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=22'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
+  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=23'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
   return cityLoad.then(() => { globePins(); });
 }
 function cityIndex() {
@@ -782,7 +786,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v17.1</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v17.2</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -815,7 +819,7 @@ function viewData() {
       <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v17.1 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v17.2 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */

@@ -155,6 +155,7 @@
   function relief() { return 0.045 * (1 - Math.min(1, Math.max(0, (cur.k - 1.1) / 4.5))); }
   /* Soleil réel : point subsolaire d'après l'heure UTC et la saison, ramené dans le repère de l'écran */
   function sunVec(r) {
+    if (document.documentElement.classList.contains('theme-light')) return [-.36, .44, .82]; /* thème clair : la Terre en plein jour, jamais confondue avec le fond */
     var d = new Date(), y0 = Date.UTC(d.getUTCFullYear(), 0, 0), doy = (d.getTime() - y0) / 864e5;
     var dec = -23.44 * Math.cos(2 * Math.PI * (doy + 10) / 365) * Math.PI / 180;
     var uh = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
@@ -236,8 +237,6 @@
     var f = (now / 1600) % 1, u = 1 - f, px = u * u * a[0] + 2 * u * f * cx + f * f * b[0], py = u * u * a[1] + 2 * u * f * cy2 + f * f * b[1];
     ctx.beginPath(); ctx.arc(px, py, 3, 0, 7); ctx.fillStyle = '#e9fbff'; ctx.shadowColor = '#7fe9ff'; ctx.shadowBlur = 14; ctx.fill(); ctx.shadowBlur = 0;
     ctx.beginPath(); ctx.arc(a[0], a[1], 4, 0, 7); ctx.fillStyle = '#a99bff'; ctx.fill();
-    ctx.font = '600 11px system-ui,sans-serif'; ctx.fillStyle = 'rgba(214,208,255,.95)'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    ctx.shadowColor = '#000'; ctx.shadowBlur = 6; ctx.fillText(start.label, a[0], a[1] + 8); ctx.shadowBlur = 0;
   }
   /* Anneaux de scan autour du globe (moitié arrière masquée par la sphère) */
   function rings(now) {
@@ -309,8 +308,9 @@
     var k = Math.max(.8, Math.min(30, .55 / Math.sin(Math.min(rad, 1.4))));
     ctry = { name: countryName(f), t0: performance.now(), f: f }; dirty = true;
     mode = 'free'; if (full) { /* reste en plein écran */ }
-    if (cur.k > 3 && d3.geoDistance(c, proj.invert([W / 2, cur.y * H]) || c) > .3 && !reduce) go({ r: cur.r.slice(), k: 1.1, y: cur.y }, 500, function () { go(at(c[0], c[1], k, full ? .46 : cur.y), 1100); });
-    else go(at(c[0], c[1], k, full ? .46 : cur.y), 1100);
+    var toMap = function () { if (window.NPMap && !NPMap.isOpen() && mode !== 'focus') NPMap.open({ lon: c[0], lat: c[1], zoom: mapZoom(k), bounds: b }); };
+    if (cur.k > 3 && d3.geoDistance(c, proj.invert([W / 2, cur.y * H]) || c) > .3 && !reduce) go({ r: cur.r.slice(), k: 1.1, y: cur.y }, 500, function () { go(at(c[0], c[1], k, full ? .46 : cur.y), 1100, toMap); });
+    else go(at(c[0], c[1], k, full ? .46 : cur.y), 1100, toMap);
     return true;
   }
   function groups() { /* regroupe les repères trop proches à l'écran */
@@ -327,13 +327,13 @@
     raf = 0;
     if (paused) return;
     var idle = !tw && !drag && !full && mode !== 'focus';
-    if (idle && screen !== 'home' && now - lastDraw < 30) { loop(); return; } /* écrans de lecture : ~30 images/s */
-    lastDraw = now;
+    if (idle && screen !== 'home' && now - lastDraw < 60) { loop(); return; } /* écrans de travail : ~16 images/s, juste une présence */
+    var dt = Math.min(.25, (now - (lastDraw || now)) / 1000); lastDraw = now;
     if (tw) {
       var e = Math.min(1, (now - tw.t0) / tw.ms), s = e < .5 ? 4 * e * e * e : 1 - Math.pow(-2 * e + 2, 3) / 2;
       cur = { r: [tw.a.r[0] + (tw.b.r[0] - tw.a.r[0]) * s, tw.a.r[1] + (tw.b.r[1] - tw.a.r[1]) * s], k: Math.exp(Math.log(tw.a.k) + (Math.log(tw.b.k) - Math.log(tw.a.k)) * s), y: tw.a.y + (tw.b.y - tw.a.y) * s };
       dirty = true; if (e >= 1) { var nx = tw.next; tw = null; if (nx) nx(); }
-    } else if (idle && screen !== 'still' && mode === 'home' && !reduce) { cur.r[0] -= screen === 'home' ? .012 : .008; dirty = true; }
+    } else if (idle && mode === 'home' && !reduce) { cur.r[0] -= (screen === 'home' ? .7 : .35) * dt; dirty = true; }
     glow = glowT ? Math.max(0, 1 - (now - glowT) / 1800) : 0;
     if (dirty) drawBase(); else setProj(cur);
     if (glReady()) drawGL(now);
@@ -387,11 +387,11 @@
   }
   function loop() {
     if (document.hidden || reduce || raf) return;
-    if (tw || drag || focusP || full || screen !== 'still' || glow > 0 || pulses.length || halo || ctry) raf = requestAnimationFrame(frame);
+    if (tw || drag || focusP || full || mode === 'home' || glow > 0 || pulses.length || halo || ctry) raf = requestAnimationFrame(frame);
   }
   var raf = 0, paused = false; function kick() { if (!raf && !paused) raf = requestAnimationFrame(frame); }
   /* Au-delà d'un certain zoom, la carte détaillée prend le relais (s'il y a du réseau) */
-  var MAPK = 20;
+  var MAPK = 9;
   function mapZoom(k) { return Math.log(2 * Math.PI * k * M / 512) / Math.LN2; }
   function maybeMap() {
     if (cur.k < MAPK || !window.NPMap || NPMap.isOpen() || mode === 'intro') return;
@@ -462,7 +462,6 @@
   var btn = document.createElement('button');
   btn.id = 'globeBtn'; btn.type = 'button'; btn.setAttribute('aria-label', 'Explorer le globe en plein écran'); btn.setAttribute('aria-pressed', 'false');
   btn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><ellipse cx="12" cy="12" rx="4" ry="9" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3.5 9h17M3.5 15h17" stroke="currentColor" stroke-width="1.3"/></svg>';
-  document.body.appendChild(btn);
   var before = null;
   function toggleFull(on) {
     full = on; document.body.classList.toggle('globe-full', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -481,6 +480,7 @@
     setPins: function (list) { pins = (list || []).filter(function (p) { return p.lat != null; }); kick(); if (window.NPMap) NPMap.refresh(); },
     onPin: function (fn) { onPin = fn; },
     getPins: function () { return pins.slice(); },
+    arrive: function (ms) { if (reduce || full || mode === 'focus' || tw) return; var b = { r: cur.r.slice(), k: cur.k, y: cur.y }; cur = { r: [cur.r[0] + 14, cur.r[1] + 3], k: cur.k * .8, y: cur.y }; dirty = true; go(b, ms || 1200); },
     pick: function (label) { if (onPin) onPin(label); },
     pause: function (on) { paused = !!on; if (!on) { dirty = true; kick(); } },
     /* Retour de la carte : le globe reprend au même endroit puis recule doucement */
@@ -493,6 +493,7 @@
     /* écran courant : home = veille qui tourne ; today/list/who = atténué ; stats/data = figé */
     screen: function (tab) {
       if (full) toggleFull(false);
+      if (mode === 'free') mode = 'home';
       screen = tab === 'home' ? 'home' : (tab === 'stats' || tab === 'data') ? 'still' : 'list';
       document.body.classList.toggle('globe-dim', screen !== 'home'); kick();
     },
