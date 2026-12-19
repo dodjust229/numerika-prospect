@@ -113,6 +113,7 @@ window.NP_EN = {
   'Tarif (FCFA)': 'Price (FCFA)', 'Description': 'Description', 'Disponible à la vente': 'Available for sale', 'Retirer du catalogue': 'Remove from catalogue',
   'Aucune vente enregistrée. Une opportunité peut rester ouverte sans vente.': 'No sale recorded yet. An opportunity can stay open without a sale.',
   'La commission est calculée sur le montant total vendu, même si le client paie en plusieurs fois.': 'The commission is based on the total amount sold, even if the client pays in instalments.',
+  'Inviter': 'Invite', "Créer et envoyer l'invitation": 'Create and send invite', 'Invitation envoyée ✓': 'Invite sent ✓', 'Compte créé, e-mail non parti : utilise « Mot de passe »': 'Account created, email not sent: use “Password”', 'jamais connecté': 'never signed in', 'Bienvenue': 'Welcome', 'Choisis ton mot de passe (8 caractères minimum)': 'Choose your password (8 characters minimum)', 'Confirme le mot de passe': 'Confirm password', 'Compte activé ✓': 'Account activated ✓', 'Ce lien a expiré. Demande une nouvelle invitation ou utilise « Mot de passe oublié ».': 'This link has expired. Ask for a new invite or use “Forgot password”.',
 };
 window.NP_EN_RX = [
   ['(\\d+) rappels vous attendent, (.+)\\. On s\'y met \\?', '$1 callbacks are waiting for you, $2. Shall we?'],

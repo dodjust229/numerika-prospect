@@ -13,6 +13,7 @@ const PULL_LIMIT = 500;
 const MAX_BODY = 2 * 1024 * 1024;
 const CODE_MINUTES = 15;
 const CODE_TRIES = 5;
+const INVITE_HOURS = 72;
 let devMail = null;                          // MAIL_DEV=1 (tests en local uniquement) : dernier e-mail « envoyé »
 
 const enc = new TextEncoder();
@@ -58,15 +59,33 @@ const normEmail = e => String(e || '').trim().toLowerCase();
 const validEmail = e => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(e);
 
 /* ---------- E-mails (Brevo ou Resend, clé en secret Cloudflare, jamais dans le dépôt) ---------- */
-const mailOn = env => env.MAIL_DEV === '1' || !!(env.MAIL_FROM && (env.BREVO_API_KEY || env.RESEND_API_KEY));
+// Actif dès que le secret BREVO_API_KEY existe : l'expéditeur est pris dans MAIL_FROM, sinon dans les expéditeurs validés du compte Brevo.
+const mailOn = env => env.MAIL_DEV === '1' || !!env.BREVO_API_KEY || !!(env.MAIL_FROM && env.RESEND_API_KEY);
+let brevoSender = null, brevoSenderAt = 0;
+async function senderOf(env) {
+  if (env.MAIL_FROM) return env.MAIL_FROM;
+  if (brevoSender && Date.now() - brevoSenderAt < 3600e3) return brevoSender;
+  const r = await fetch('https://api.brevo.com/v3/senders', { headers: { 'api-key': env.BREVO_API_KEY, Accept: 'application/json' } });
+  if (!r.ok) { console.error('senders', r.status); throw Object.assign(new Error('mail_failed'), { status: 502 }); }
+  const j = await r.json().catch(() => ({}));
+  const s = (j.senders || []).find(x => x.active && x.email);
+  if (!s) { console.error('senders: aucun expéditeur actif'); throw Object.assign(new Error('mail_failed'), { status: 502 }); }
+  brevoSender = s.email; brevoSenderAt = Date.now();
+  return brevoSender;
+}
+const appUrl = env => String(env.ALLOWED_ORIGINS || '').split(',')[0].trim() || 'https://numerika-prospect.onrender.com';
 async function sendMail(env, to, subject, text) {
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#10172a">${text.split('\n').map(l => l.replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]) || '&nbsp;').join('<br>')}</div>`;
   if (env.MAIL_DEV === '1') { devMail = { to, subject, text }; return; }
+  try { await sendMailNow(env, to, subject, text, html); }
+  catch (e) { if (e.status) throw e; console.error('mail', e.message); throw Object.assign(new Error('mail_failed'), { status: 502 }); }
+}
+async function sendMailNow(env, to, subject, text, html) {
   let r;
   if (env.BREVO_API_KEY) {
     r = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST', headers: { 'api-key': env.BREVO_API_KEY, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ sender: { email: env.MAIL_FROM, name: 'Pulse Work' }, to: [{ email: to }], subject, textContent: text, htmlContent: html })
+      body: JSON.stringify({ sender: { email: await senderOf(env), name: 'Pulse Work' }, to: [{ email: to }], subject, textContent: text, htmlContent: html })
     });
   } else {
     r = await fetch('https://api.resend.com/emails', {
@@ -79,9 +98,10 @@ async function sendMail(env, to, subject, text) {
 const MAIL_TXT = {
   verify: c => [`Ton code de confirmation : ${c}`, `Voici le code pour confirmer ton adresse e-mail dans Pulse Work :\n\n${c}\n\nIl expire dans ${CODE_MINUTES} minutes.\nSi tu n'as rien demandé, ignore ce message.`],
   reset: c => [`Code pour changer ton mot de passe : ${c}`, `Quelqu'un (sans doute toi) veut changer le mot de passe de ton compte Pulse Work.\n\nCode : ${c}\n\nIl expire dans ${CODE_MINUTES} minutes.\nSi ce n'est pas toi, ignore ce message : ton mot de passe ne change pas.`],
-  login: (c, d) => [`Code de connexion : ${c}`, `Une connexion à ton compte Pulse Work est en cours${d ? ` (${d})` : ''}.\n\nCode : ${c}\n\nIl expire dans ${CODE_MINUTES} minutes.\nSi ce n'est pas toi, change ton mot de passe dans l'app (Réglages, Compte).`]
+  login: (c, d) => [`Code de connexion : ${c}`, `Une connexion à ton compte Pulse Work depuis un nouvel appareil est en cours${d ? ` (${d})` : ''}.\n\nCode : ${c}\n\nIl expire dans ${CODE_MINUTES} minutes.\nSi ce n'est pas toi, change ton mot de passe dans l'app (Réglages, Compte).`],
+  invite: (c, d, x) => [`Bienvenue dans Pulse Work`, `Bonjour${x.name ? ' ' + x.name : ''},\n\nUn compte Pulse Work vient d'être créé pour toi (${x.email}).\n\nChoisis ton mot de passe ici :\n${x.link}\n\nLe lien expire dans ${INVITE_HOURS} heures. Ensuite, dans l'app : « Mot de passe oublié ? ».`]
 };
-async function newCode(env, user, purpose, device) {
+async function newCode(env, user, purpose, device, opt = {}) {
   const now = Date.now();
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n, MAX(CASE WHEN purpose = ? THEN created_at END) AS last FROM codes WHERE user_id = ? AND created_at > ?').bind(purpose, user.id, now - 3600e3).first();
   if (recent && recent.last && now - recent.last < 40e3) throw Object.assign(new Error('wait'), { status: 429 });
@@ -92,9 +112,9 @@ async function newCode(env, user, purpose, device) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM codes WHERE user_id = ? AND purpose = ? AND created_at <= ?').bind(user.id, purpose, now - 3600e3),
     env.DB.prepare('INSERT INTO codes (id, user_id, purpose, code_hash, device, tries, created_at, expires_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)')
-      .bind(id, user.id, purpose, await sha256(id + ':' + code), String(device || '').slice(0, 80), now, now + CODE_MINUTES * 60e3)
+      .bind(id, user.id, purpose, await sha256(id + ':' + code), String(device || '').slice(0, 80), now, now + (opt.minutes || CODE_MINUTES) * 60e3)
   ]);
-  const [subject, text] = MAIL_TXT[purpose](code, String(device || '').slice(0, 40));
+  const [subject, text] = MAIL_TXT[opt.tpl || purpose](code, String(device || '').slice(0, 40), opt.tpl ? opt.make(id, code) : {});
   try { await sendMail(env, user.email, subject, text); }
   catch (e) { await env.DB.prepare('DELETE FROM codes WHERE id = ?').bind(id).run(); throw e; }
   return id;
@@ -115,11 +135,31 @@ async function useCode(env, id, code, purpose) {
 const maskEmail = e => { const [a, d] = e.split('@'); return (a.length <= 2 ? a[0] + '•' : a.slice(0, 2) + '•'.repeat(Math.min(6, a.length - 2))) + '@' + d; };
 
 /* ---------- Sessions et mots de passe ---------- */
-async function newSession(env, userId, device) {
+// Appareils de confiance : identifiant aléatoire gardé par l'app, stocké haché. Un appareil inconnu reçoit un code par e-mail (si l'envoi est actif).
+const devOk = d => typeof d === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(d);
+const devHash = async (userId, devId) => devOk(devId) ? sha256(userId + ':dev:' + devId) : null;
+async function trusted(env, userId, devId) {
+  const h = await devHash(userId, devId);
+  return !!(h && await env.DB.prepare('SELECT 1 FROM devices WHERE user_id = ? AND dev_hash = ?').bind(userId, h).first());
+}
+const seenDev = new Set();
+async function trustDevice(env, userId, devId, tokenHash) {
+  const h = await devHash(userId, devId); if (!h) return;
+  const k = userId + h + (tokenHash || ''); if (seenDev.has(k)) return;
+  const st = [env.DB.prepare('INSERT OR IGNORE INTO devices (user_id, dev_hash, created_at) VALUES (?, ?, ?)').bind(userId, h, Date.now())];
+  if (tokenHash) st.push(env.DB.prepare('UPDATE sessions SET dev_hash = ? WHERE token_hash = ? AND dev_hash IS NULL').bind(h, tokenHash));
+  await env.DB.batch(st); seenDev.add(k);
+}
+async function forgetDevices(env, userId, keepDevId) {
+  const keep = await devHash(userId, keepDevId); seenDev.clear();
+  await env.DB.prepare('DELETE FROM devices WHERE user_id = ? AND dev_hash IS NOT ?').bind(userId, keep).run();
+}
+async function newSession(env, userId, device, devId) {
   const token = randB64u(32);
-  const now = Date.now(), exp = now + SESSION_DAYS * 864e5;
-  await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, device, created_at, expires_at, last_seen) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(await sha256(token), userId, String(device || '').slice(0, 80), new Date().toISOString(), exp, now).run();
+  const now = Date.now(), exp = now + SESSION_DAYS * 864e5, th = await sha256(token);
+  await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, device, created_at, expires_at, last_seen, dev_hash) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(th, userId, String(device || '').slice(0, 80), new Date().toISOString(), exp, now, await devHash(userId, devId)).run();
+  await trustDevice(env, userId, devId);
   return { token, expiresAt: exp };
 }
 async function hashPassword(password) {
@@ -133,7 +173,7 @@ async function auth(req, env) {
   const m = /^Bearer\s+([A-Za-z0-9_-]{20,})$/.exec(req.headers.get('Authorization') || '');
   if (!m) return null;
   const th = await sha256(m[1]);
-  const row = await env.DB.prepare(`SELECT s.user_id, s.expires_at, s.last_seen, u.id, u.email, u.role, u.email_verified, u.two_step, u.pass_hash, u.salt, u.iterations
+  const row = await env.DB.prepare(`SELECT s.user_id, s.expires_at, s.last_seen, s.dev_hash, u.id, u.email, u.role, u.email_verified, u.two_step, u.pass_hash, u.salt, u.iterations
     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`).bind(th).first();
   if (!row) return null;
   const now = Date.now();
@@ -158,7 +198,7 @@ async function signup(req, env) {
       .bind(id, email, hash, salt, PBKDF2_ITER, new Date().toISOString()).run();
     if (!r.meta.changes) return err(req, env, 403, 'closed', "Les inscriptions sont fermées. Seul l'administrateur peut créer des comptes.");
   } catch (e) { return err(req, env, 409, 'exists', 'Ce compte existe déjà.'); }
-  const s = await newSession(env, id, b.device);
+  const s = await newSession(env, id, b.device, b.devId);
   const user = { id, email, role: 'admin', email_verified: 0, two_step: 1 };
   let verifyTicket = null;
   if (mailOn(env)) { try { verifyTicket = await newCode(env, user, 'verify', b.device); } catch (e) { console.error('verify mail', e.message); } }
@@ -180,11 +220,13 @@ async function login(req, env) {
     return err(req, env, 401, 'bad_credentials', 'E-mail ou mot de passe incorrect.');
   }
   if (att) await env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(email).run();
-  if (mailOn(env) && u.email_verified && u.two_step) {
-    const ticket = await newCode(env, u, 'login', b.device);
-    return json(req, env, 200, { needCode: true, ticket, sentTo: maskEmail(u.email) });
+  if (mailOn(env) && u.email_verified && u.two_step && !(await trusted(env, u.id, b.devId))) {
+    let ticket = null;
+    try { ticket = await newCode(env, u, 'login', b.device); }
+    catch (e) { if (e.status === 429) throw e; console.error('login code mail', e.message); } // envoi en panne : on ne bloque pas le compte
+    if (ticket) return json(req, env, 200, { needCode: true, ticket, sentTo: maskEmail(u.email) });
   }
-  const s = await newSession(env, u.id, b.device);
+  const s = await newSession(env, u.id, b.device, b.devId);
   return json(req, env, 200, { user: pub(u), ...s });
 }
 
@@ -193,7 +235,7 @@ async function loginCode(req, env) {
   const row = await useCode(env, b.ticket, b.code, 'login');
   const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(row.user_id).first();
   if (!u) return err(req, env, 400, 'code_expired', 'Code expiré.');
-  const s = await newSession(env, u.id, b.device || row.device);
+  const s = await newSession(env, u.id, b.device || row.device, b.devId);
   return json(req, env, 200, { user: pub(u), ...s });
 }
 
@@ -225,7 +267,8 @@ async function resetPassword(req, env) {
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(row.user_id),
     env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(u.email)
   ]);
-  const s = await newSession(env, row.user_id, b.device || row.device);
+  await forgetDevices(env, row.user_id, null);
+  const s = await newSession(env, row.user_id, b.device || row.device, b.devId);
   return json(req, env, 200, { user: pub({ ...u, email_verified: 1 }), ...s });
 }
 
@@ -242,13 +285,16 @@ async function changePassword(req, env, user) {
   await env.DB.batch([
     env.DB.prepare('UPDATE users SET pass_hash = ?, salt = ?, iterations = ? WHERE id = ?').bind(hash, salt, PBKDF2_ITER, user.id),
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(user.id, user.tokenHash),
+    env.DB.prepare('DELETE FROM devices WHERE user_id = ? AND dev_hash IS NOT ?').bind(user.id, user.dev_hash || null),
     env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(user.email)
   ]);
+  seenDev.clear();
   return json(req, env, 200, { ok: true });
 }
 
 async function sync(req, env, user) {
   const b = await readBody(req);
+  if (b.devId && !user.dev_hash) { try { await trustDevice(env, user.id, b.devId, user.tokenHash); } catch (e) { console.error('device', e.message); } }
   const changes = Array.isArray(b.changes) ? b.changes : [];
   if (changes.length > MAX_ROWS) return err(req, env, 413, 'too_many', 'Trop de changements en une fois.');
   let applied = 0;
@@ -289,11 +335,13 @@ async function adminUsers(req, env) {
       (SELECT data FROM records r WHERE r.user_id = u.id AND r.kind = 'm' AND r.id = 'userName' AND r.deleted = 0) AS nm,
       (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS seen
     FROM users u ORDER BY u.created_at`).all();
-  return json(req, env, 200, { users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null })) });
+  return json(req, env, 200, { mail: mailOn(env), users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null })) });
 }
 async function adminCreate(req, env) {
   const b = await readBody(req);
-  const email = normEmail(b.email), password = String(b.password || ''), name = String(b.name || '').trim().slice(0, 60);
+  const email = normEmail(b.email), name = String(b.name || '').trim().slice(0, 60);
+  const invite = mailOn(env) && !b.password; // avec l'envoi d'e-mails : la personne choisit elle-même son mot de passe
+  const password = invite ? randB64u(24) : String(b.password || '');
   if (!validEmail(email)) return err(req, env, 400, 'email', 'Adresse e-mail invalide.');
   if (!checkPasswordRules(password)) return err(req, env, 400, 'password', 'Le mot de passe doit faire au moins 8 caractères.');
   if (await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return err(req, env, 409, 'exists', 'Ce compte existe déjà.');
@@ -302,7 +350,23 @@ async function adminCreate(req, env) {
     .bind(id, email, hash, salt, PBKDF2_ITER, name ? 1 : 0, new Date().toISOString())];
   if (name) stmts.push(env.DB.prepare(`INSERT INTO records (user_id, kind, id, data, u, deleted, seq) VALUES (?, 'm', 'userName', ?, ?, 0, 1)`).bind(id, JSON.stringify({ value: name }), now));
   try { await env.DB.batch(stmts); } catch (e) { return err(req, env, 409, 'exists', 'Ce compte existe déjà.'); }
-  return json(req, env, 200, { user: { id, email, role: 'member', name } });
+  let invited = false;
+  if (invite) { try { await sendInvite(env, { id, email }, name); invited = true; } catch (e) { console.error('invite mail', e.message); } }
+  return json(req, env, 200, { user: { id, email, role: 'member', name }, invite, invited });
+}
+async function sendInvite(env, u, name) {
+  return newCode(env, u, 'reset', 'invitation', { minutes: INVITE_HOURS * 60, tpl: 'invite',
+    make: (t, c) => ({ name, email: u.email, link: `${appUrl(env)}/#invite=${t}.${c}&e=${encodeURIComponent(u.email)}` }) });
+}
+async function adminInvite(req, env) {
+  if (!mailOn(env)) return err(req, env, 503, 'mail_off', "L'envoi d'e-mails n'est pas encore activé.");
+  const b = await readBody(req);
+  const u = await env.DB.prepare('SELECT id, email, role FROM users WHERE id = ?').bind(String(b.id || '')).first();
+  if (!u || u.role === 'admin') return err(req, env, 404, 'not_found', 'Compte introuvable.');
+  const nm = await env.DB.prepare("SELECT data FROM records WHERE user_id = ? AND kind = 'm' AND id = 'userName' AND deleted = 0").bind(u.id).first('data');
+  try { await sendInvite(env, u, nameOf(nm)); }
+  catch (e) { if (e.status === 429) return err(req, env, 429, 'wait', 'Patiente un peu avant de renvoyer.'); return err(req, env, 502, 'mail_failed', "L'e-mail n'a pas pu partir."); }
+  return json(req, env, 200, { ok: true, sentTo: maskEmail(u.email) });
 }
 async function adminReset(req, env, admin) {
   const b = await readBody(req), password = String(b.password || '');
@@ -312,7 +376,9 @@ async function adminReset(req, env, admin) {
   const { salt, hash } = await hashPassword(password);
   await env.DB.batch([
     env.DB.prepare('UPDATE users SET pass_hash = ?, salt = ?, iterations = ? WHERE id = ?').bind(hash, salt, PBKDF2_ITER, u.id),
-    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id)]);
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id),
+    env.DB.prepare('DELETE FROM devices WHERE user_id = ?').bind(u.id)]);
+  seenDev.clear();
   return json(req, env, 200, { ok: true });
 }
 async function adminScoring(req, env, url) {
@@ -378,6 +444,7 @@ export default {
         if (p === '/api/admin/users' && req.method === 'GET') return await adminUsers(req, env);
         if (post && p === '/api/admin/users') return await adminCreate(req, env);
         if (post && p === '/api/admin/users/password') return await adminReset(req, env, user);
+        if (post && p === '/api/admin/users/invite') return await adminInvite(req, env);
         if (p === '/api/admin/scoring' && req.method === 'GET') return await adminScoring(req, env, url);
         return err(req, env, 404, 'not_found', 'Introuvable.');
       }
@@ -404,8 +471,13 @@ export default {
       if (p === '/api/sessions' && req.method === 'GET') return await sessions(req, env, user);
       if (post && p === '/api/sessions/revoke') {
         const b = await readBody(req);
-        if (b.others) await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(user.id, user.tokenHash).run();
-        else if (typeof b.id === 'string' && /^[A-Za-z0-9_-]{16}$/.test(b.id)) await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND substr(token_hash, 1, 16) = ? AND token_hash <> ?').bind(user.id, b.id, user.tokenHash).run();
+        if (b.others) await env.DB.batch([
+          env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(user.id, user.tokenHash),
+          env.DB.prepare('DELETE FROM devices WHERE user_id = ? AND dev_hash IS NOT ?').bind(user.id, user.dev_hash || null)]);
+        else if (typeof b.id === 'string' && /^[A-Za-z0-9_-]{16}$/.test(b.id)) await env.DB.batch([
+          env.DB.prepare('DELETE FROM devices WHERE user_id = ? AND dev_hash IN (SELECT dev_hash FROM sessions WHERE user_id = ? AND substr(token_hash, 1, 16) = ? AND token_hash <> ?) AND dev_hash IS NOT ?').bind(user.id, user.id, b.id, user.tokenHash, user.dev_hash || null),
+          env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND substr(token_hash, 1, 16) = ? AND token_hash <> ?').bind(user.id, b.id, user.tokenHash)]);
+        seenDev.clear();
         return json(req, env, 200, { ok: true });
       }
       if (post && p === '/api/account/delete') {
@@ -415,6 +487,7 @@ export default {
           env.DB.prepare('DELETE FROM records WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM codes WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+          env.DB.prepare('DELETE FROM devices WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(user.email),
           env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id)
         ]);

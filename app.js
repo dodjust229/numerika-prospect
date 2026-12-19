@@ -527,7 +527,7 @@ const normW = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, 
 let CITY_IX = null, cityLoad = null;
 function loadCities() {
   if (window.NP_CITIES || cityLoad) return cityLoad || Promise.resolve();
-  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=25'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
+  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=26'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
   return cityLoad.then(() => { globePins(); });
 }
 function cityIndex() {
@@ -933,6 +933,7 @@ const actions = {
   scope(t) { S.statScope = t.dataset.v; render(); },
   teamadd() { openTeamAdd(); },
   teampass(t) { openTeamPass(t.dataset.id, t.dataset.email); },
+  teaminvite(t) { teamInvite(t.dataset.id, t); },
   waedit(t) { openWaEdit(t.dataset.id); },
   geo: () => useGeo(true),
   import: () => { const fi = $('#fileInput'); fi.value = ''; fi.click(); },
@@ -1761,24 +1762,35 @@ async function loadTeam() {
   const box = $('#teamList'); if (!box) return;
   let d; try { d = await NPSync.admin.users(); } catch (e) { box.innerHTML = `<div class="note" style="padding:12px">${esc(e.code === 'net' ? 'Hors ligne' : e.message)}</div>`; return; }
   if (!$('#teamList')) return;
-  box.innerHTML = d.users.map(u => `<div class="set-row"><span><b>${esc(who(u))}${u.role === 'admin' ? ' · Admin' : ''}</b><small>${esc(u.email)}${u.lastSeen ? ' · vu ' + fmtWhen(localISO(new Date(u.lastSeen))) : ''}</small></span>
-    ${u.role === 'admin' ? '' : `<button class="chip sm" data-act="teampass" data-id="${esc(u.id)}" data-email="${esc(u.email)}">Mot de passe</button>`}</div>`).join('');
+  teamMail = !!d.mail;
+  box.innerHTML = d.users.map(u => `<div class="set-row"><span><b>${esc(who(u))}${u.role === 'admin' ? ' · Admin' : ''}</b><small>${esc(u.email)}${u.lastSeen ? ' · vu ' + fmtWhen(localISO(new Date(u.lastSeen))) : (u.role === 'admin' ? '' : ' · jamais connecté')}</small></span>
+    ${u.role === 'admin' ? '' : `<span class="team-acts">${teamMail ? `<button class="chip sm" data-act="teaminvite" data-id="${esc(u.id)}">Inviter</button>` : ''}<button class="chip sm" data-act="teampass" data-id="${esc(u.id)}" data-email="${esc(u.email)}">Mot de passe</button></span>`}</div>`).join('');
 }
 const genPass = () => { const a = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint32Array(12); crypto.getRandomValues(b); return [...b].map(x => a[x % a.length]).join(''); };
+let teamMail = false;
 function openTeamAdd() {
-  const pw = genPass();
+  const pw = genPass(), mail = teamMail || NPSync.mailOn;
   openSheet(`<div class="sh-title">Nouveau compte</div>
     <div class="field"><label for="tmName">Prénom</label><input id="tmName" autocomplete="off"></div>
     <div class="field"><label for="tmMail">E-mail</label><input id="tmMail" type="email" autocomplete="off"></div>
-    <div class="field"><label for="tmPass">Mot de passe provisoire</label><input id="tmPass" value="${pw}" autocomplete="new-password"></div>
+    ${mail ? '' : `<div class="field"><label for="tmPass">Mot de passe provisoire</label><input id="tmPass" value="${pw}" autocomplete="new-password"></div>`}
     <div class="err-line" id="tmErr"></div>
-    <button class="btn primary block" id="tmSave">Créer le compte</button>
+    <button class="btn primary block" id="tmSave">${mail ? 'Créer et envoyer l\'invitation' : 'Créer le compte'}</button>
     <button class="btn ghost block" data-close>Annuler</button>`);
   $('#tmSave').onclick = async () => {
     const b = $('#tmSave'); b.disabled = true;
-    try { await NPSync.admin.create($('#tmMail').value.trim(), $('#tmPass').value, $('#tmName').value.trim()); closeSheet(); render(); toast('Compte créé ✓'); }
+    try {
+      const r = await NPSync.admin.create($('#tmMail').value.trim(), mail ? '' : $('#tmPass').value, $('#tmName').value.trim());
+      closeSheet(); render();
+      toast(!r.invite ? 'Compte créé ✓' : r.invited ? 'Invitation envoyée ✓' : 'Compte créé, e-mail non parti : utilise « Mot de passe »');
+    }
     catch (e) { $('#tmErr').textContent = e.code === 'net' ? 'Hors ligne' : e.message; b.disabled = false; }
   };
+}
+async function teamInvite(id, btn) {
+  if (btn) btn.disabled = true;
+  try { const r = await NPSync.admin.invite(id); toast('Invitation envoyée à ' + r.sentTo); }
+  catch (e) { toast(e.code === 'net' ? 'Hors ligne' : e.message); if (btn) btn.disabled = false; }
 }
 function openTeamPass(id, email) {
   openSheet(`<div class="sh-title">Nouveau mot de passe</div><div class="sh-sub">${esc(email)}</div>
@@ -1794,6 +1806,7 @@ function openTeamPass(id, email) {
 
 /* ---------- Démarrage ---------- */
 (async function init() {
+  const inviteHash = /^#invite=/.test(location.hash) ? location.hash : ''; // lien d'invitation : lu une fois puis retiré de l'adresse
   if (window.NPGlobe) { NPGlobe.onPin(selection => Array.isArray(selection) ? openGlobeGroup(selection) : openProspect(selection)); if (geoOn()) useGeo(false); }
   db = await openDB();
   await loadAll();
@@ -1826,5 +1839,5 @@ function openTeamPass(id, email) {
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded && $('#sheet').classList.contains('hidden')) { reloaded = true; location.reload(); } });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); }); }).catch(() => {});
   }
-  if (window.NPSync) NPSync.start();
+  if (window.NPSync) { NPSync.start(); if (inviteHash && isLocked()) NPSync.inviteFromUrl(inviteHash); }
 })();

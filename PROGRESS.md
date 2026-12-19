@@ -191,3 +191,12 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Les deux PDF sont servis par l'app (docs/grille-sites-web.pdf, docs/catalogue-prestations.pdf) pour pouvoir envoyer un lien. Message prêt « Grille tarifaire » : variable {grille} = lien du PDF.
 - Pas d'envoi de mail automatique (en attente de son choix ; Brevo + clé à poser par lui dans Cloudflare).
 - Tests : 33 tests v18 (dont 9 tarifs), suites précédentes bonnes.
+
+## v19 (19/12/2026) : e-mails de sécurité, prêts mais inactifs tant que BREVO_API_KEY est absent
+- Activation : il suffit d'ajouter le secret `BREVO_API_KEY` au Worker (Cloudflare › Workers › numerika-prospect-api › Paramètres › Variables et secrets). `MAIL_FROM` devient facultatif : sans lui, le Worker prend le premier expéditeur validé du compte Brevo.
+- Invitation : avec l'envoi actif, l'admin crée un vendeur sans mot de passe ; le vendeur reçoit « Bienvenue dans Pulse Work » avec un lien (72 h, usage unique) qui ouvre l'app sur « Choisis ton mot de passe ». Bouton « Inviter » pour renvoyer. Sans envoi : mot de passe provisoire comme avant.
+- Code sur nouvel appareil : chaque appareil garde un identifiant aléatoire (`np-dev`, stocké haché côté serveur, table `devices`). Appareil déjà connu = pas de code ; inconnu = code à 6 chiffres par e-mail (adresse confirmée + option deux étapes). Les appareils déjà connectés sont reconnus dès leur prochaine synchro. Si l'envoi tombe en panne, la connexion passe quand même (pas de blocage du compte).
+- Mot de passe oublié : code par e-mail (déjà en place), qui oublie aussi les appareils de confiance. « Déconnecter les autres appareils », changement et réinitialisation de mot de passe retirent leur confiance.
+- Base : migrations-003.sql (table `devices`, colonne `sessions.dev_hash`), ajout pur. Point de restauration D1 (Time Travel) pris juste avant.
+- Tests : 26 + 8 vérifications serveur en local (envoi simulé), panne d'envoi simulée, 9 vérifications côté app (v19.js), anciennes suites toutes vertes.
+- Non testé : envoi réel par Brevo (pas de clé), réception et spams.

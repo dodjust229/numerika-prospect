@@ -44,6 +44,8 @@
     }
     return j;
   }
+  // Identifiant aléatoire de cet appareil (aucune donnée personnelle) : évite le code e-mail sur un appareil déjà connu.
+  const devId = () => { try { let d = localStorage.getItem('np-dev'); if (!d || !/^[A-Za-z0-9_-]{16,64}$/.test(d)) { const b = crypto.getRandomValues(new Uint8Array(18)); d = btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); localStorage.setItem('np-dev', d); } return d; } catch (e) { return undefined; } };
   const device = () => (navigator.userAgentData && navigator.userAgentData.platform) || (/Android/.test(navigator.userAgent) ? 'Android' : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : 'Ordinateur');
 
   /* ---------- IndexedDB (magasins de l'app) ---------- */
@@ -96,7 +98,7 @@
           if (o.deleted || !v) return { kind: o.kind, id: o.id, u: o.u, deleted: true };
           return { kind: o.kind, id: o.id, u: o.u, data: o.kind === 'm' ? { value: v.value } : v };
         });
-        const r = await call('/api/sync', { since, changes });
+        const r = await call('/api/sync', { since, changes, devId: devId() });
         // 2) Retirer de la file ce qui est parti (sauf si la fiche a encore changé entre-temps).
         if (out.length) await idb(['outbox'], 'readwrite', t => {
           const ob = t.objectStore('outbox');
@@ -261,7 +263,7 @@
     onSubmit(async () => {
       const email = $('#aEmail').value.trim(), password = $('#aPass').value;
       if (signup && password !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
-      const r = await call(signup ? '/api/signup' : '/api/login', { email, password, device: device() });
+      const r = await call(signup ? '/api/signup' : '/api/login', { email, password, device: device(), devId: devId() });
       if (r.needCode) return askLoginCode(r, email);
       await signedIn(r, signup ? 'Compte créé ✓' : 'Connecté ✓');
       if (signup && r.verifyTicket) { if (st.needsChoice && st.needsChoice !== 'later') st.pendingVerify = [r.verifyTicket, email]; else askVerify(r.verifyTicket, email); }
@@ -274,7 +276,7 @@
       <div class="sh-sub">Un code à 6 chiffres vient d'être envoyé à <b>${esc(r.sentTo || email)}</b>. Regarde aussi dans les spams.</div>
       <form id="authForm">${codeField()}${errLine()}<button class="btn primary block" type="submit" id="aGo">Valider</button></form>
       <button class="btn ghost block" data-act="authopen">Revenir</button>`);
-    onSubmit(async () => { const x = await call('/api/login/code', { ticket, code: $('#aCode').value, device: device() }); await signedIn(x, 'Connecté ✓'); });
+    onSubmit(async () => { const x = await call('/api/login/code', { ticket, code: $('#aCode').value, device: device(), devId: devId() }); await signedIn(x, 'Connecté ✓'); });
   }
   function askVerify(ticket, email) {
     openSheet(`<div class="sh-title">Confirme ton adresse e-mail</div>
@@ -296,7 +298,7 @@
         <button class="btn ghost block" data-act="authlogin">Revenir</button>`);
       onSubmit(async () => {
         if ($('#aPass').value !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
-        const x = await call('/api/password/reset', { email: $('#aEmail').value.trim(), code: $('#aCode').value, password: $('#aPass').value, device: device() });
+        const x = await call('/api/password/reset', { email: $('#aEmail').value.trim(), code: $('#aCode').value, password: $('#aPass').value, device: device(), devId: devId() });
         await signedIn(x, 'Mot de passe changé ✓');
       });
       return;
@@ -307,7 +309,7 @@
       ${errLine()}<button class="btn primary block" type="submit" id="aGo">Recevoir un code</button></form>
       <button class="btn ghost block" data-act="authlogin">Revenir</button>`);
     onSubmit(async () => {
-      const email = $('#aEmail').value.trim(), r = await call('/api/password/forgot', { email, device: device() });
+      const email = $('#aEmail').value.trim(), r = await call('/api/password/forgot', { email, device: device(), devId: devId() });
       openSheet(`<div class="sh-title">Nouveau mot de passe</div>
         <div class="sh-sub">Si un compte existe pour <b>${esc(r.sentTo)}</b>, un code vient d'y être envoyé. Regarde aussi dans les spams.</div>
         <form id="authForm" autocomplete="on"><input type="email" autocomplete="username" value="${esc(email)}" hidden>
@@ -316,10 +318,28 @@
         <button class="btn ghost block" data-act="authforgot">Renvoyer un code</button>`);
       onSubmit(async () => {
         if ($('#aPass').value !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
-        const x = await call('/api/password/reset', { ticket: r.ticket, code: $('#aCode').value, password: $('#aPass').value, device: device() });
+        const x = await call('/api/password/reset', { ticket: r.ticket, code: $('#aCode').value, password: $('#aPass').value, device: device(), devId: devId() });
         await signedIn(x, 'Mot de passe changé ✓');
       });
     });
+  }
+  // Lien d'invitation reçu par e-mail : la personne choisit son mot de passe.
+  function inviteFromUrl(h) {
+    const m = /^#invite=([A-Za-z0-9_-]{10,40})\.(\d{6})(?:&e=([^&]*))?$/.exec(h || '');
+    if (!m) return false;
+    let email = ''; try { email = decodeURIComponent(m[3] || ''); } catch (e) {}
+    const [, ticket, code] = m;
+    openSheet(`<div class="sh-title">Bienvenue</div>
+      ${email ? `<div class="sh-sub">${esc(email)}</div>` : ''}
+      <form id="authForm" autocomplete="on"><input type="email" autocomplete="username" value="${esc(email)}" hidden>
+      ${passField('aPass', 'Choisis ton mot de passe (8 caractères minimum)', 'new-password', 'minlength="8"')}${passField('aPass2', 'Confirme le mot de passe', 'new-password')}
+      ${errLine()}<button class="btn primary block" type="submit" id="aGo">Accéder à mon espace</button></form>`);
+    onSubmit(async () => {
+      if ($('#aPass').value !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
+      try { const x = await call('/api/password/reset', { ticket, code, password: $('#aPass').value, device: device(), devId: devId() }); await signedIn(x, 'Compte activé ✓'); }
+      catch (e) { if (e.code === 'code_expired' || e.code === 'code_locked') throw new Error('Ce lien a expiré. Demande une nouvelle invitation ou utilise « Mot de passe oublié ».'); throw e; }
+    });
+    return true;
   }
   async function changePass() {
     await loadMe();
@@ -339,7 +359,7 @@
     });
   }
   async function verifySend() {
-    try { const r = await call('/api/verify/send', { device: device() }); if (r.already) { toast('Adresse déjà confirmée'); return; } askVerify(r.ticket, r.sentTo || st.session.user.email); }
+    try { const r = await call('/api/verify/send', { device: device(), devId: devId() }); if (r.already) { toast('Adresse déjà confirmée'); return; } askVerify(r.ticket, r.sentTo || st.session.user.email); }
     catch (e) { toast(e.message); }
   }
   async function devicesSheet() {
@@ -467,11 +487,14 @@
     get isAdmin() { return !!(st.session && st.session.user && st.session.user.role === 'admin'); },
     admin: {
       users: () => call('/api/admin/users', null, 'GET'),
-      create: (email, password, name) => call('/api/admin/users', { email, password, name }),
+      create: (email, password, name) => call('/api/admin/users', { email, password: password || undefined, name }),
+      invite: id => call('/api/admin/users/invite', { id }),
       reset: (id, password) => call('/api/admin/users/password', { id, password }),
       scoring: (from, to) => call('/api/admin/scoring?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), null, 'GET')
     },
     get enabled() { return !!api(); },
+    get mailOn() { return !!st.mailOn; },
+    inviteFromUrl,
     _state: st, syncNow
   };
 })();

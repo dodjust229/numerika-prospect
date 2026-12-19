@@ -533,3 +533,4 @@ body.reveal #app{animation:appIn .7s cubic-bezier(.2,.8,.2,1) both}
 .of-acts .wa{color:#c9f7dc;border-color:rgba(47,193,113,.45);background:rgba(47,193,113,.10)}.of-acts .ic{width:15px;height:15px}
 .of-grid{margin-top:14px;padding:12px;border-radius:12px;border:1px dashed var(--line)}
 html.theme-light body:not(.is-home) .of-acts .wa{color:#16794a}
+.team-acts{display:flex;gap:6px;flex-shrink:0}
