@@ -527,7 +527,7 @@ const normW = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, 
 let CITY_IX = null, cityLoad = null;
 function loadCities() {
   if (window.NP_CITIES || cityLoad) return cityLoad || Promise.resolve();
-  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=24'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
+  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=25'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
   return cityLoad.then(() => { globePins(); });
 }
 function cityIndex() {
@@ -837,7 +837,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v18</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v18.1</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -871,7 +871,7 @@ function viewData() {
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v18 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v18.1 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -926,6 +926,8 @@ const actions = {
   clientedit(t) { openClientEdit(t.dataset.id); },
   saleedit(t) { openSaleEdit(t.dataset.id, t.dataset.sale); },
   modedit(t) { openModEdit(t.dataset.id); },
+  tarifs(t) { openTarifs(t.dataset.id, t.dataset.cat); },
+  sell(t) { openSaleEdit(t.dataset.id, null, t.dataset.mod); },
   async sugoff(t) { const p = byId(t.dataset.id); if (!p) return; p.sugOff = p.suggestAt; p.updatedAt = localISO(new Date()); await put('prospects', p); render(); },
   merge() { mergeDups(); },
   scope(t) { S.statScope = t.dataset.v; render(); },
@@ -1057,7 +1059,7 @@ function openProspect(id) {
       <a class="a-wa" href="${waHref(n)}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(n)}" aria-label="WhatsApp">${NPPrefs.icon('wa')}</a></div></div>`).join('') || '<div class="note" style="margin-top:8px">Aucun numéro enregistré.</div>'}
     ${p.whatsapp && !(p.phones || []).some(n => phoneKey(n) === phoneKey(p.whatsapp)) ? `<div class="phone-line"><b>WhatsApp · ${fmtPhone(p.whatsapp)}</b><div class="acts"><a class="a-wa" href="${waHref(p.whatsapp)}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(p.whatsapp)}" aria-label="WhatsApp">${NPPrefs.icon('wa')}</a></div></div>` : ''}
     ${waNum(p) ? `<div class="wa-tpl">${WA_KEYS.map(k => `<a class="chip sm" href="${waHref(waNum(p))}?text=${encodeURIComponent(waText(k, p))}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(waNum(p))}">${NPPrefs.icon('wa')}${esc(waTpl()[k].name)}</a>`).join('')}</div>` : ''}
-    <button class="btn primary block" style="margin-top:12px;padding:16px" data-log="${p.id}">✍ Noter un appel</button>
+    <div class="row2" style="margin-top:12px"><button class="btn primary" style="padding:16px" data-log="${p.id}">✍ Noter un appel</button><button class="btn" style="padding:16px" data-act="tarifs" data-id="${p.id}">Tarifs</button></div>
     <div class="grid2" style="margin-top:8px">
       <button class="btn" id="btnVcf1">👤 Ajouter aux contacts</button>
       <button class="btn" id="btnEdit">✎ Modifier</button></div>
@@ -1123,6 +1125,7 @@ function openLog(id, channel = 'sortant', phone, quick = false) {
     <div class="sh-title">${quick ? 'Résultat de l\'appel' : 'Noter l\'appel'}</div>
     <div class="sh-sub">${esc(p.name)}</div>
     ${quick ? `<div class="field"><textarea id="logSumQ" class="sum-q" rows="1" placeholder="Résumé (facultatif)"></textarea></div>` : ''}
+    <button class="chip sm" style="margin-top:8px" data-act="tarifs" data-id="${p.id}">Tarifs</button>
     <div class="chips" style="margin-top:12px">${Object.entries(CHANNELS).map(([k, l]) => `<button class="chip ${k === st.channel ? 'on' : ''}" data-ch="${k}">${l}</button>`).join('')}</div>
     ${(p.phones || []).length > 1 ? `<div class="field"><label>Numéro utilisé</label><select id="logPhone">${p.phones.map(n => `<option value="${n}" ${n === st.phone ? 'selected' : ''}>${fmtPhone(n)}</option>`).join('')}</select></div>` : ''}
     <div class="field"><label>Résultat de l'appel</label>
@@ -1491,11 +1494,35 @@ async function wipeAll() {
 // Règle validée : commission commerciale = 40 % du MONTANT TOTAL de la vente, part Pulse Work = 60 %.
 // Calculée sur la vente totale, quel que soit le calendrier de paiement du client.
 const RATE_SELLER = 0.40, RATE_HOUSE = 0.60;
+/* Catalogue officiel : les deux grilles de Kevin (Grille tarifaire sites web + Catalogue des prestations), prix et contenus repris tels quels. */
+const GRID_DOCS = { sites: 'docs/grille-sites-web.pdf', catalogue: 'docs/catalogue-prestations.pdf' };
 const DEFAULT_CATALOG = [
-  ['Site vitrine', 'Sites web'], ['Site professionnel', 'Sites web'], ['Site institutionnel', 'Sites web'], ['Site e-commerce', 'Sites web'],
-  ['Maintenance de site', 'Maintenance'], ['Publicité Facebook', 'Publicité'], ['Motion design publicitaire', 'Vidéo'], ['Création graphique', 'Design']
-].map(([name, cat], i) => ({ id: 'm' + (i + 1), name, cat, desc: '', price: null, avail: true }));
-const catalog = () => (Array.isArray(S.catalog) && S.catalog.length ? S.catalog : DEFAULT_CATALOG);
+  { id: 'sw1', cat: 'Sites web', name: 'Présence Essentielle', price: 75000, desc: 'Une vraie présence professionnelle sur Internet, simple et efficace.', doc: 'sites',
+    items: ["Une page d'accueil qui présente votre entreprise et votre activité", 'Vos principaux produits ou services mis en avant', 'Vos coordonnées, vos horaires et les informations pratiques', 'Un bouton pour vous écrire directement sur WhatsApp', 'Votre emplacement sur Google Maps', 'Un site lisible sur téléphone, tablette et ordinateur', 'La configuration et la mise en ligne du site'] },
+  { id: 'sw2', cat: 'Sites web', name: 'Site Vitrine', price: 100000, desc: 'Toutes vos activités présentées de façon plus complète.', doc: 'sites',
+    items: ["L'histoire et la présentation de votre entreprise", 'Une rubrique pour chacun de vos services ou activités', 'Une galerie de photos', 'Vos réalisations ou vos produits mis en valeur', 'Un formulaire de contact', "Des boutons d'appel et WhatsApp", 'Votre emplacement sur Google Maps', 'Des informations organisées pour être trouvées plus facilement sur Google'] },
+  { id: 'sw3', cat: 'Sites web', name: 'Site Professionnel', price: 150000, desc: 'Votre site devient un véritable outil commercial.', doc: 'sites',
+    items: ['Un catalogue organisé de vos produits, services ou réalisations', 'Une page détaillée pour chacune de vos offres', 'Un classement clair par catégories', 'Des formulaires pour demander un devis, un renseignement ou une réservation', 'Les témoignages de vos clients et vos réalisations', 'Des pages optimisées pour les moteurs de recherche', 'Un site qui évolue avec vos contenus et vos offres'] },
+  { id: 'sw4', cat: 'Sites web', name: 'Site Avancé', price: 200000, desc: 'Une expérience interactive qui simplifie une partie de votre travail.', doc: 'sites',
+    items: ['Un catalogue enrichi et une navigation plus poussée', 'Un système de demande de réservation ou de rendez-vous', 'Des formulaires conçus pour vos besoins', "Un assistant intelligent intégré au site, qui répond à partir des informations de votre entreprise", 'Des visiteurs orientés vers le bon service', 'Des automatisations simples et des notifications, selon le projet', 'Une interface personnalisée avec des animations discrètes', 'Un site rapide et agréable sur mobile'] },
+  { id: 'sw5', cat: 'Sites web', name: 'Solution Complète sur mesure', price: 250000, desc: 'Une solution numérique construite autour de votre entreprise.', doc: 'sites',
+    items: ['Un site entièrement personnalisé', "Plusieurs espaces et rubriques adaptés à l'organisation de votre entreprise", 'Un site en plusieurs langues', 'Un système de réservation et la collecte des informations de vos clients', 'Des assistants intelligents configurés selon vos activités', 'La gestion et le suivi des demandes, selon le projet', "L'automatisation des échanges et de certaines tâches", 'Des connexions avec vos outils ou services externes', 'Une expérience pensée pour vos visiteurs', "Des tests, des vérifications et un accompagnement jusqu'à la mise en ligne"] },
+  { id: 'sw6', cat: 'Sites web', name: 'Outils sur mesure', price: null, quote: true, desc: 'Tableau de bord, suivi des paiements, système de réservation : un outil conçu pour votre façon de travailler.', doc: 'catalogue', items: [] },
+  { id: 'vd1', cat: 'Vidéos', name: 'Spot', price: 25000, desc: '1 vidéo de 30 secondes en motion design 2D, avec voix off.', doc: 'catalogue', items: [] },
+  { id: 'vd2', cat: 'Vidéos', name: 'Série', price: 60000, desc: '3 vidéos de 30 secondes, ou 1 vidéo de 60 secondes en 3D.', doc: 'catalogue', items: [] },
+  { id: 'vd3', cat: 'Vidéos', name: 'Pack mensuel vidéo', price: 150000, desc: '8 vidéos dans le mois.', doc: 'catalogue', items: [] },
+  { id: 'vs1', cat: 'Visuels', name: 'Visuel', price: 10000, desc: '1 affiche publicitaire pour Facebook ou WhatsApp.', doc: 'catalogue', items: [] },
+  { id: 'vs2', cat: 'Visuels', name: 'Kit campagne', price: 35000, desc: '5 visuels déclinés pour une même publicité : fil, story et carrousel.', doc: 'catalogue', items: [] },
+  { id: 'vs3', cat: 'Visuels', name: 'Flyer imprimeur', price: 20000, desc: 'Flyer A5 recto verso, livré en PDF prêt à imprimer.', doc: 'catalogue', items: [] },
+  { id: 'gp1', cat: 'Gestion de page', name: 'Animation', price: 70000, unit: '/ mois', desc: 'Sans publicité payante, rythme régulier.', doc: 'catalogue',
+    items: ['Publications régulières sur votre page', '1 vidéo par semaine, soit 4 vidéos par mois'] },
+  { id: 'gp2', cat: 'Gestion de page', name: 'Campagnes', price: 100000, unit: '/ mois', desc: 'Vidéos et flyers publiés, avec publicités payantes.', doc: 'catalogue', ads: true,
+    items: ['1 vidéo toutes les 2 semaines', '2 flyers par semaine', 'Tout est publié sur votre page', '2 publicités payantes par semaine, choisies parmi ces contenus', 'Soit 2 vidéos et 8 flyers par mois'] },
+  { id: 'gp3', cat: 'Gestion de page', name: 'Campagnes rythme soutenu', price: 150000, unit: '/ mois', desc: 'Rythme soutenu, avec publicités payantes.', doc: 'catalogue', ads: true,
+    items: ['2 vidéos par semaine', '4 visuels par semaine', 'Tout est publié sur votre page', '2 publicités payantes par semaine, choisies parmi ces contenus', 'Soit 8 vidéos et 16 visuels par mois'] }
+].map(m => Object.assign({ avail: true, unit: '' }, m));
+const ADS_NOTE = 'Budget publicitaire à la charge du client, en plus du forfait : 2 000 FCFA par publicité, 2 publicités par semaine, soit environ 16 000 FCFA par mois.';
+const catalog = () => (Array.isArray(S.catalog) && S.catalog.length && !S.catalog.every(m => /^m[1-8]$/.test(m.id) && !m.price) ? S.catalog : DEFAULT_CATALOG);
 const modById = id => catalog().find(m => m.id === id);
 const money = n => (Math.round(+n || 0)).toLocaleString(NPPrefs.loc()).replace(/\u202f|\u00a0/g, ' ') + ' FCFA';
 const toInt = v => Math.max(0, Math.round(+String(v ?? '').replace(/[^\d]/g, '') || 0));
@@ -1550,9 +1577,10 @@ function openClientEdit(id) {
     await saveP(p); openProspect(p.id); render(); toast('Fiche client enregistrée ✓');
   };
 }
-function openSaleEdit(id, saleId) {
+function openSaleEdit(id, saleId, modId) {
   const p = byId(id); if (!p) return;
-  const s = (p.sales || []).find(x => x.id === saleId) || { id: '', moduleId: '', label: '', amount: 0, paid: 0, at: localISO(new Date()).slice(0, 10) };
+  const pm = modId && modById(modId);
+  const s = (p.sales || []).find(x => x.id === saleId) || { id: '', moduleId: pm ? pm.id : '', label: pm ? pm.name + (pm.unit ? ' (1 mois)' : '') : '', amount: pm && pm.price ? pm.price : 0, paid: 0, at: localISO(new Date()).slice(0, 10) };
   const mods = catalog().filter(m => m.avail !== false || m.id === s.moduleId);
   openSheet(`<div class="sh-title">${s.id ? 'Vente' : 'Enregistrer une vente'}</div><div class="sh-sub">${esc(p.name)}</div>
     <div class="field"><label for="slMod">Prestation du catalogue</label><select id="slMod"><option value="">Autre (saisie libre)</option>${mods.map(m => `<option value="${m.id}" ${m.id === s.moduleId ? 'selected' : ''}>${esc(m.name)}${m.price ? ' · ' + money(m.price) : ''}</option>`).join('')}</select></div>
@@ -1592,11 +1620,39 @@ function bestHours() {
   return `<h2>Meilleures heures${top.length ? `<span class="count">${top.map(h => h + ' h').join(' · ')}</span>` : ''}</h2>
     <div class="card hours">${hs.map(h => `<div class="hr-row ${top.includes(h) ? 'best' : ''}"><b>${h} h</b><div class="bar"><i style="width:${Math.round(rate(h) * 100)}%"></i></div><span>${Math.round(rate(h) * 100)} %<small>${r[h].n}</small></span></div>`).join('')}</div>`;
 }
+/* ---------- Tarifs : les grilles pendant et après l'appel ---------- */
+const docUrl = k => new URL(GRID_DOCS[k] || GRID_DOCS.sites, location.href).href;
+const priceLabel = m => m.quote || !m.price ? 'Sur devis' : money(m.price) + (m.unit ? ' ' + m.unit : '');
+function offerText(m, p) {
+  const c = (p && p.client && p.client.resp) || '';
+  return [`Bonjour${c ? ' ' + c : ''}, voici la formule ${m.name} : ${priceLabel(m)}.`, m.desc, ...(m.items || []).map(x => '• ' + x), m.ads ? ADS_NOTE : '',
+    `Grille complète : ${docUrl(m.doc)}`].filter(Boolean).join('\n');
+}
+const mailHref = (p, subject, body) => `mailto:${encodeURIComponent((p && p.email) || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body + (S.userName ? '\n\n' + S.userName : ''))}`;
+function openTarifs(id, cat) {
+  const p = id ? byId(id) : null, cats = [...new Set(catalog().filter(m => m.avail !== false).map(m => m.cat))];
+  cat = cats.includes(cat) ? cat : cats[0];
+  const mods = catalog().filter(m => m.avail !== false && m.cat === cat), num = p ? waNum(p) : '';
+  const doc = mods[0] && mods[0].doc || 'catalogue';
+  const gridTxt = `${p && p.client && p.client.resp ? 'Bonjour ' + p.client.resp : 'Bonjour'}, voici notre grille tarifaire${p ? ' pour ' + p.name : ''} : ${docUrl(doc)}`;
+  openSheet(`<div class="sh-title">Tarifs</div>${p ? `<div class="sh-sub">${esc(p.name)}</div>` : ''}
+    <div class="chips" style="margin-top:10px">${cats.map(c => `<button class="chip sm ${c === cat ? 'on' : ''}" data-act="tarifs" data-id="${p ? p.id : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+    ${mods.map(m => `<div class="card offer"><div class="of-head"><b>${esc(m.name)}</b><span class="of-price">${esc(priceLabel(m))}</span></div>
+      <div class="note">${esc(m.desc || '')}</div>
+      ${(m.items || []).length ? `<ul class="of-items">${m.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${m.ads ? `<div class="note of-ads">${esc(ADS_NOTE)}</div>` : ''}
+      ${p ? `<div class="of-acts">${num ? `<a class="chip sm wa" href="${waHref(num)}?text=${encodeURIComponent(offerText(m, p))}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(num)}">${NPPrefs.icon('wa')}WhatsApp</a>` : ''}
+        <a class="chip sm" href="${mailHref(p, m.name + ' · ' + priceLabel(m), offerText(m, p))}">E-mail</a>
+        ${m.price ? `<button class="chip sm on" data-act="sell" data-id="${p.id}" data-mod="${m.id}">Vendre</button>` : ''}</div>` : ''}</div>`).join('')}
+    ${p ? `<div class="of-grid"><b>Grille complète (PDF)</b><div class="of-acts">${num ? `<a class="chip sm wa" href="${waHref(num)}?text=${encodeURIComponent(gridTxt)}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(num)}">${NPPrefs.icon('wa')}WhatsApp</a>` : ''}
+      <a class="chip sm" href="${mailHref(p, 'Grille tarifaire', gridTxt)}">E-mail</a><a class="chip sm" href="${GRID_DOCS[doc]}" target="_blank" rel="noopener">Ouvrir</a></div></div>` : ''}
+    <button class="btn ghost block" ${p ? `data-open="${p.id}"` : 'data-close'}>${p ? 'Revenir à la fiche' : 'Fermer'}</button>`);
+}
 /* ---------- Messages WhatsApp prêts (rien ne part sans appuyer sur Envoyer dans WhatsApp) ---------- */
 const WA_KEYS = ['intro', 'grille', 'relance'];
 const WA_DEFAULT = {
   intro: { name: 'Présentation', text: "Bonjour {contact}, ici {moi}. Je vous écris au sujet de {entreprise} : j'aide les entreprises du domaine {domaine} à attirer plus de clients grâce à un site web et une présence en ligne soignée. Je peux vous montrer quelques exemples ?" },
-  grille: { name: 'Grille tarifaire', text: 'Bonjour {contact}, comme convenu, voici notre grille tarifaire pour {entreprise}. Je reste disponible pour en parler au moment qui vous arrange.' },
+  grille: { name: 'Grille tarifaire', text: 'Bonjour {contact}, comme convenu, voici notre grille tarifaire pour {entreprise} : {grille} Je reste disponible pour en parler au moment qui vous arrange.' },
   relance: { name: 'Relance', text: 'Bonjour {contact}, je reviens vers vous pour {entreprise}. Avez-vous pu regarder ma proposition ? Je peux vous appeler quand vous voulez.' }
 };
 const waTpl = () => Object.fromEntries(WA_KEYS.map(k => [k, Object.assign({}, WA_DEFAULT[k], (S.waTpl || {})[k] || {})]));
@@ -1606,7 +1662,7 @@ function waText(k, p) {
   let t = waTpl()[k].text;
   if (!S.userName) t = t.replace(/,? ?(ici|je suis|c'est) \{moi\}[.,!]?/gi, '.');
   return t
-    .replace(/ ?\{contact\}/g, c ? ' ' + c : '').replace(/\{entreprise\}/g, p.name || '').replace(/\{domaine\}/g, (p.domain || '').toLowerCase())
+    .replace(/ ?\{contact\}/g, c ? ' ' + c : '').replace(/\{entreprise\}/g, p.name || '').replace(/\{domaine\}/g, (p.domain || '').toLowerCase()).replace(/\{grille\}/g, docUrl('sites'))
     .replace(/ ?\{moi\}/g, S.userName ? ' ' + S.userName : '').replace(/ici\./, 'ici.').replace(/\s+([,.])/g, '$1').replace(/Bonjour,? /, c ? 'Bonjour ' : 'Bonjour, ').trim();
 }
 function waCard() {
@@ -1619,7 +1675,7 @@ function openWaEdit(k) {
   openSheet(`<div class="sh-title">${esc(m.name)}</div>
     <div class="field"><label for="waName">Nom</label><input id="waName" value="${esc(m.name)}"></div>
     <div class="field"><label for="waText">Message</label><textarea id="waText" rows="6">${esc(m.text)}</textarea>
-      <div class="quick">${['{entreprise}', '{contact}', '{domaine}', '{moi}'].map(v => `<button class="chip sm" type="button" data-wv="${v}">${v}</button>`).join('')}</div></div>
+      <div class="quick">${['{entreprise}', '{contact}', '{domaine}', '{moi}', '{grille}'].map(v => `<button class="chip sm" type="button" data-wv="${v}">${v}</button>`).join('')}</div></div>
     <button class="btn primary block" id="waSave">Enregistrer</button>
     <button class="btn ghost block" id="waReset">Texte d'origine</button>
     <button class="btn ghost block" data-close>Annuler</button>`);
@@ -1630,16 +1686,18 @@ function openWaEdit(k) {
 }
 function catalogCard() {
   return `<h2>Catalogue des prestations</h2><div class="card set-card">
-    ${catalog().map(m => `<button class="set-row" data-act="modedit" data-id="${m.id}"><span><b>${esc(m.name)}</b><small>${esc(m.cat || '')} · ${m.price ? money(m.price) : 'prix à définir'}${m.avail === false ? ' · indisponible' : ''}</small></span>${NPPrefs.icon('arrow')}</button>`).join('')}
+    ${catalog().map(m => `<button class="set-row" data-act="modedit" data-id="${m.id}"><span><b>${esc(m.name)}</b><small>${esc(m.cat || '')} · ${esc(priceLabel(m))}${m.avail === false ? ' · indisponible' : ''}</small></span>${NPPrefs.icon('arrow')}</button>`).join('')}
     <button class="set-row" data-act="modedit" data-id=""><span><b>＋ Ajouter une prestation</b></span></button></div>`;
 }
 function openModEdit(id) {
-  const m = catalog().find(x => x.id === id) || { id: '', name: '', desc: '', price: null, cat: '', avail: true };
+  const m = catalog().find(x => x.id === id) || { id: '', name: '', desc: '', price: null, cat: '', avail: true, unit: '', items: [] };
   openSheet(`<div class="sh-title">${m.id ? 'Prestation' : 'Nouvelle prestation'}</div>
     <div class="field"><label for="mdName">Nom</label><input id="mdName" value="${esc(m.name)}"></div>
     <div class="field"><label for="mdCat">Catégorie</label><input id="mdCat" value="${esc(m.cat)}" placeholder="Sites web, Publicité…"></div>
     <div class="field"><label for="mdPrice">Tarif (FCFA)</label><input id="mdPrice" inputmode="numeric" value="${m.price || ''}" placeholder="Laisser vide si à définir"></div>
+    <div class="field"><label for="mdUnit">Facturation</label><select id="mdUnit"><option value="" ${!m.unit ? 'selected' : ''}>Une fois</option><option value="/ mois" ${m.unit ? 'selected' : ''}>Par mois</option></select></div>
     <div class="field"><label for="mdDesc">Description</label><textarea id="mdDesc" rows="3">${esc(m.desc)}</textarea></div>
+    <div class="field"><label for="mdItems">Ce qui est inclus (une ligne par élément)</label><textarea id="mdItems" rows="5">${esc((m.items || []).join('\n'))}</textarea></div>
     <label class="set-row toggle"><span><b>Disponible à la vente</b></span><input type="checkbox" id="mdAv" ${m.avail !== false ? 'checked' : ''}></label>
     <button class="btn primary block" id="mdSave">Enregistrer</button>
     ${m.id ? '<button class="btn danger block" style="margin-top:8px" id="mdDel">Retirer du catalogue</button>' : ''}
@@ -1647,7 +1705,8 @@ function openModEdit(id) {
   const store = async list => { S.catalog = list; await saveMeta('catalog', list); closeSheet(); render(); };
   $('#mdSave').onclick = async () => {
     const name = $('#mdName').value.trim(); if (!name) return toast('Indique le nom de la prestation');
-    const row = { id: m.id || 'm' + uid(), name, cat: $('#mdCat').value.trim(), price: toInt($('#mdPrice').value) || null, desc: $('#mdDesc').value.trim(), avail: $('#mdAv').checked };
+    const row = Object.assign({}, m, { id: m.id || 'm' + uid(), name, cat: $('#mdCat').value.trim(), price: toInt($('#mdPrice').value) || null, quote: !toInt($('#mdPrice').value), unit: $('#mdUnit').value, desc: $('#mdDesc').value.trim(),
+      items: $('#mdItems').value.split('\n').map(x => x.trim()).filter(Boolean), avail: $('#mdAv').checked });
     await store(m.id ? catalog().map(x => x.id === m.id ? row : x) : [...catalog(), row]); toast('Catalogue mis à jour ✓');
   };
   if ($('#mdDel')) $('#mdDel').onclick = async () => { if (!confirm(`Retirer « ${m.name} » du catalogue ? Les ventes déjà enregistrées restent.`)) return; await store(catalog().filter(x => x.id !== m.id)); toast('Prestation retirée'); };

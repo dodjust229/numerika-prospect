@@ -81,7 +81,7 @@ window.NP_EN = {
   'lun': 'Mon', 'mar': 'Tue', 'mer': 'Wed', 'jeu': 'Thu', 'ven': 'Fri', 'sam': 'Sat', 'dim': 'Sun',
   // v16 : connexion obligatoire, animation d'ouverture
   'Créer un compte': 'Create an account', "Vos prospects restent protégés : rien ne s'affiche sans connexion.": 'Your prospects stay protected: nothing shows until you sign in.',
-  'Passer': 'Skip', 'Accéder à mon espace': 'Open my workspace', 'ACCÉDER À MON ESPACE': 'OPEN MY WORKSPACE',
+  'Passer': 'Skip', 'Tarifs': 'Prices', 'Vendre': 'Sell', 'Grille complète (PDF)': 'Full price list (PDF)', 'Ouvrir': 'Open', 'Sur devis': 'On quote', 'Facturation': 'Billing', 'Une fois': 'One-off', 'Par mois': 'Monthly', 'Ce qui est inclus (une ligne par élément)': 'What is included (one line each)', 'E-mail': 'Email', 'Accéder à mon espace': 'Open my workspace', 'ACCÉDER À MON ESPACE': 'OPEN MY WORKSPACE',
   "Chaque appel est une nouvelle opportunité. Aujourd'hui, faisons avancer les choses.": 'Every call is a new opportunity. Today, let\'s move things forward.',
   'Le client de demain attend peut-être votre appel de ce matin.': "Tomorrow's client may be waiting for this morning's call.",
   'Un « non » vous rapproche du prochain « oui ». On décroche ?': 'Every "no" brings you closer to the next "yes". Ready to call?',

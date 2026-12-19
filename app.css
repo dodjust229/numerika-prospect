@@ -525,3 +525,11 @@ body.reveal #app{animation:appIn .7s cubic-bezier(.2,.8,.2,1) both}
 .tr-money{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:13px;color:var(--muted)}.tr-money b{color:var(--text)}
 .boot:not([data-on]){animation:bootGone .4s 12s forwards}
 @keyframes bootGone{to{opacity:0;visibility:hidden;pointer-events:none}}
+.offer{margin-top:10px}.of-head{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.of-head b{font-size:16px}
+.of-price{font-weight:800;color:var(--acc-hi);white-space:nowrap}
+.of-items{margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--muted);display:grid;gap:3px}
+.of-ads{margin-top:6px;font-size:12px}
+.of-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}.of-acts a.chip{text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+.of-acts .wa{color:#c9f7dc;border-color:rgba(47,193,113,.45);background:rgba(47,193,113,.10)}.of-acts .ic{width:15px;height:15px}
+.of-grid{margin-top:14px;padding:12px;border-radius:12px;border:1px dashed var(--line)}
+html.theme-light body:not(.is-home) .of-acts .wa{color:#16794a}
