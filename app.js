@@ -8,9 +8,11 @@ const STATUS = {
   pasjoint:     { label: 'Sans réponse',           cls: 'b-gray',   g: 'traiter' },
   rappeler:     { label: 'À rappeler',             cls: 'b-gray',   g: 'traiter' },
   invalide:     { label: 'Numéro invalide',        cls: 'b-gray',   g: 'traiter' },
-  interesse:    { label: 'Prospect chaud',         cls: 'b-green',  g: 'chaud' },
+  interesse:    { label: 'Intéressé',              cls: 'b-green',  g: 'chaud' },
+  rdvev:        { label: 'RDV éventuel',           cls: 'b-yellow', g: 'chaud' },
+  qualifie:     { label: 'Prospect qualifié',      cls: 'b-blue',   g: 'rdv' },
   grille:       { label: 'Chaud · grille envoyée', cls: 'b-yellow', g: 'chaud' },
-  rdv:          { label: 'Rendez-vous',            cls: 'b-blue',   g: 'rdv' },
+  rdv:          { label: 'Rendez-vous pris',       cls: 'b-blue',   g: 'rdv' },
   client:       { label: 'Client converti',        cls: 'b-green',  g: 'converti' },
   paye:         { label: 'Client payé',            cls: 'b-violet', g: 'paye' },
   pasinteresse: { label: 'Refusé',                 cls: 'b-red',    g: 'refuse' },
@@ -21,9 +23,11 @@ const CLOSED = ['client', 'paye', 'equipe', 'pasinteresse', 'invalide'];
 const OUTCOMES = [
   { k: 'pasrepondu',   label: 'Pas répondu',      sub: 'Sonne sans réponse',  status: 'pasjoint',     needs: 'opt' },
   { k: 'rappeler',     label: 'À rappeler',       sub: 'Date et heure',       status: 'rappeler',     needs: 'callback' },
-  { k: 'interesse',    label: 'Intéressé',        sub: 'Prospect chaud',      status: 'interesse',    needs: 'opt' },
+  { k: 'interesse',    label: 'Intéressé',        sub: 'Sans rendez-vous',    status: 'interesse',    needs: 'opt' },
+  { k: 'rdvev',        label: 'RDV éventuel',     sub: 'Fera signe, sans date', status: 'rdvev',      needs: 'opt' },
+  { k: 'qualifie',     label: 'Prospect qualifié', sub: 'A accepté un RDV',   status: 'qualifie',     needs: 'rdvopt' },
+  { k: 'rdv',          label: 'Rendez-vous pris', sub: 'Date et lieu',        status: 'rdv',          needs: 'rdv' },
   { k: 'grille',       label: 'Grille envoyée',   sub: 'Attend son retour',   status: 'grille',       needs: 'opt' },
-  { k: 'rdv',          label: 'Rendez-vous',      sub: 'Date et lieu',        status: 'rdv',          needs: 'rdv' },
   { k: 'pasinteresse', label: 'Refuse',           sub: 'Ne pas insister',     status: 'pasinteresse' },
   { k: 'equipe',       label: 'A déjà un site',   sub: 'Refus, déjà équipé',  status: 'equipe' },
   { k: 'invalide',     label: 'Mauvais numéro',   sub: 'Hors service',        status: 'invalide' },
@@ -265,24 +269,30 @@ function introDue() {
   let day = '', act = 0; try { day = localStorage.getItem('np-intro-day') || ''; act = +localStorage.getItem('np-active') || 0; } catch (e) {}
   return day !== dayKey(new Date()) || Date.now() - act > IDLE_MS;
 }
-/* Ouverture courte « Pulse » : au lancement et au retour après 15 min d'absence ; on revient exactement où on était. */
-const SPLASH_IDLE = 15 * 6e4;
-function splash(ms, el) {
+/* Ouverture Pulse : le logo vibre, le halo décompte 20 s, puis on entre. Un appui sur le logo ou sur « Accéder à mon espace » fait entrer tout de suite.
+   Au lancement et au retour après 15 min d'absence. Pas de zoom : simple fondu vers l'écran. */
+const SPLASH_IDLE = 15 * 6e4, OPEN_MS = 20000;
+const BOOT_HTML = `<div class="boot-core"><button class="boot-orb" type="button" aria-label="Accéder à mon espace"><i class="boot-ring"></i><i class="boot-ring r2"></i><svg class="boot-halo" viewBox="0 0 120 120" aria-hidden="true"><circle class="h-bg" cx="60" cy="60" r="56"/><circle class="h-fg" cx="60" cy="60" r="56"/></svg><span class="boot-mark"><img src="icons/pw-mark-128.png" alt=""></span><b class="boot-count">20</b></button><div class="boot-name">PULSE <span>WORK</span></div><button class="boot-go" type="button">${'Accéder à mon espace'}</button></div>`;
+function fadeBoot(el) { if (!el) return; el.classList.add('out'); setTimeout(() => el.remove(), 650); }
+function opening(el, goTab) {
   if (!el) {
     if ($('#boot')) return;
-    el = document.createElement('div'); el.id = 'boot'; el.className = 'boot';
-    el.innerHTML = `<button class="intro-skip" type="button">Passer</button><div class="boot-core"><i class="boot-ring"></i><i class="boot-ring r2"></i><div class="boot-mark"><img src="icons/pw-mark-128.png" alt=""></div><div class="boot-name">PULSE <span>WORK</span></div><div class="boot-bar"><i></i></div></div>`;
+    el = document.createElement('div'); el.id = 'boot'; el.className = 'boot'; el.setAttribute('role', 'presentation'); el.innerHTML = BOOT_HTML;
     document.body.appendChild(el);
   }
-  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) ms = Math.min(ms, 400);
-  el.style.setProperty('--d', ms + 'ms');
-  const done = () => {
-    clearTimeout(t); el.onclick = null; el.classList.add('out');
-    document.body.classList.add('reveal'); if (window.NPGlobe && NPGlobe.arrive) NPGlobe.arrive(1300);
-    setTimeout(() => { el.remove(); document.body.classList.remove('reveal'); }, 800);
+  el.dataset.on = '1';
+  const ms = OPEN_MS, t0 = Date.now(), cnt = el.querySelector('.boot-count');
+  el.style.setProperty('--d', ms + 'ms'); el.classList.add('run');
+  const tick = setInterval(() => { const left = Math.max(0, Math.ceil((ms - (Date.now() - t0)) / 1000)); if (cnt) cnt.textContent = left; }, 250);
+  let gone = false;
+  const enter = () => {
+    if (gone) return; gone = true; clearTimeout(timer); clearInterval(tick); el.onclick = null;
+    if (goTab && goTab !== S.tab && $('#sheet').classList.contains('hidden')) { S.tab = goTab; history.pushState({ tab: goTab }, '', '#' + goTab); render(); window.scrollTo(0, 0); }
+    markActive(); document.body.classList.add('reveal'); fadeBoot(el);
+    setTimeout(() => document.body.classList.remove('reveal'), 800);
   };
-  const t = setTimeout(done, ms);
-  el.onclick = done;
+  const timer = setTimeout(enter, ms);
+  el.onclick = e => { if (e.target.closest('.boot-orb,.boot-go')) enter(); };
 }
 let introOn = false;
 function playIntro() {
@@ -326,8 +336,7 @@ setInterval(() => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { markActive(); return; }
   let act = 0; try { act = +localStorage.getItem('np-active') || 0; } catch (e) {}
-  if (!isLocked() && introDue() && $('#sheet').classList.contains('hidden')) { S.tab = 'home'; render(); playIntro(); }
-  else if (!isLocked() && !introOn && !pendingCall && Date.now() - act >= SPLASH_IDLE) splash(1100);
+  if (!isLocked() && !pendingCall && Date.now() - act >= SPLASH_IDLE) opening(null, introDue() ? 'today' : null);
   markActive();
 });
 
@@ -335,7 +344,7 @@ document.addEventListener('visibilitychange', () => {
 function render() {
   if (isLocked()) { wasLocked = true; return renderGate(); }
   document.body.classList.remove('locked');
-  if (wasLocked) { wasLocked = false; S.tab = 'home'; history.replaceState({ tab: 'home' }, '', '#home'); if (introDue()) setTimeout(playIntro, 0); }
+  if (wasLocked) { wasLocked = false; S.tab = 'home'; history.replaceState({ tab: 'home' }, '', '#home'); }
   document.querySelectorAll('.bottom button').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
   const gb = $('#btnSet'); if (gb) gb.classList.toggle('on', S.tab === 'settings');
   const v = $('#view');
@@ -351,14 +360,51 @@ function render() {
   if (window.NPGlobe) NPGlobe.screen(S.tab);
   globePins();
   navSync();
+  if (S.tab === 'home' && window.NPMap) setTimeout(() => NPMap.warm(), 4000);
   v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter');
 }
-function prospectCard(p, extra = '') {
+/* Numéro affiché = place du prospect dans la liste de son statut ; il change quand la fiche change de liste. */
+function rankOf(p) {
+  const same = S.prospects.filter(x => x.status === p.status).sort((a, b) => (a.nextAt || a.lastCallAt || a.createdAt || '').localeCompare(b.nextAt || b.lastCallAt || b.createdAt || '') || a.num - b.num);
+  return same.indexOf(p) + 1 || '·';
+}
+/* Doublons : même numéro dans le même domaine. La fiche la plus suivie garde tout (appels, numéros, infos). */
+function dupGroups() {
+  const groups = [], seen = new Set();
+  S.prospects.forEach(p => {
+    if (seen.has(p.id) || !(p.phones || []).length) return;
+    const keys = new Set(p.phones.map(phoneKey));
+    const g = S.prospects.filter(q => q.domain === p.domain && (q.phones || []).some(n => keys.has(phoneKey(n))));
+    g.forEach(q => seen.add(q.id)); if (g.length > 1) groups.push(g);
+  });
+  return groups;
+}
+async function mergeDups() {
+  const groups = dupGroups(); if (!groups.length) return toast('Aucun doublon');
+  const n = groups.reduce((a, g) => a + g.length - 1, 0);
+  if (!confirm(`Fusionner ${n} doublon${n > 1 ? 's' : ''} ? Les appels et les infos sont regroupés sur une seule fiche.`)) return;
+  for (const g of groups) {
+    g.sort((a, b) => callsOf(b.id).length - callsOf(a.id).length || (a.createdAt || '').localeCompare(b.createdAt || ''));
+    const keep = g[0];
+    for (const o of g.slice(1)) {
+      keep.phones = [...new Set([...(keep.phones || []), ...(o.phones || [])])];
+      for (const k of ['category', 'city', 'country', 'website', 'priority', 'problem', 'service', 'email', 'maps', 'whatsapp', 'notes', 'lat', 'lon']) if (!keep[k] && o[k]) keep[k] = o[k];
+      if (o.client && !keep.client) keep.client = o.client;
+      if ((o.sales || []).length) keep.sales = [...(keep.sales || []), ...o.sales];
+      const moved = S.calls.filter(c => c.prospectId === o.id).map(c => Object.assign(c, { prospectId: keep.id }));
+      if (moved.length) await putMany('calls', moved);
+      await del('prospects', o.id); S.prospects = S.prospects.filter(x => x.id !== o.id);
+    }
+    await recompute(keep);
+  }
+  render(); toast(`${n} doublon${n > 1 ? 's' : ''} fusionné${n > 1 ? 's' : ''}`);
+}
+function prospectCard(p, extra = '', idx) {
   const last = p.lastSummary ? esc(p.lastSummary) : (p.problem ? esc(p.problem) : '');
   const due = p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : '';
   const phone = (p.phones || [])[0];
   return `<div class="card pros" data-open="${p.id}">
-    <div class="num">${p.num}</div>
+    <div class="num">${idx || '·'}</div>
     <div class="main">
       <div class="name">${esc(p.name)}</div>
       <div class="meta">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div>
@@ -433,7 +479,7 @@ function viewHome() {
 }
 function openPeople(title, sub, arr, empty) {
   openSheet(`<div class="sh-title">${title} · ${arr.length}</div><div class="sh-sub">${sub}</div>
-    <div class="list" style="margin-top:12px">${arr.map(p => prospectCard(p)).join('') || `<div class="empty">${empty}</div>`}</div>
+    <div class="list" style="margin-top:12px">${arr.map((p, i) => prospectCard(p, '', i + 1)).join('') || `<div class="empty">${empty}</div>`}</div>
     <button class="btn ghost block" style="margin-top:10px" data-close>Fermer</button>`);
 }
 function homeOpen(k) {
@@ -481,7 +527,7 @@ const normW = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, 
 let CITY_IX = null, cityLoad = null;
 function loadCities() {
   if (window.NP_CITIES || cityLoad) return cityLoad || Promise.resolve();
-  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=23'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
+  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=24'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
   return cityLoad.then(() => { globePins(); });
 }
 function cityIndex() {
@@ -521,7 +567,7 @@ function viewToday() {
   const prio = { A: 0, B: 1, C: 2 };
   const fresh = S.prospects.filter(p => p.status === 'nouveau').sort((a, b) => (prio[a.priority] ?? 3) - (prio[b.priority] ?? 3) || a.num - b.num);
   const callsToday = S.calls.filter(c => c.at.slice(0, 10) === today && isCall(c)).length;
-  const hot = S.prospects.filter(p => ['interesse', 'grille', 'rdv'].includes(p.status)).length;
+  const hot = S.prospects.filter(p => ['interesse', 'rdvev', 'qualifie', 'grille', 'rdv'].includes(p.status)).length;
   const h = now.getHours();
   const hello = (h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir') + (S.userName ? ' ' + esc(S.userName) : '');
   if (!S.prospects.length) {
@@ -541,12 +587,13 @@ function viewToday() {
   const freshDom = fresh.filter(inDom);
   const goal = goalToday();
   const queue = [...due, ...freshDom];
+  const props = S.prospects.filter(p => p.status === 'pasjoint' && p.suggestAt && p.sugOff !== p.suggestAt && new Date(p.suggestAt) <= now && inDom(p)).sort((a, b) => a.suggestAt.localeCompare(b.suggestAt));
   const left = Math.max(0, goal - callsToday);
   const pct = Math.min(100, Math.round(callsToday / goal * 100));
   const prev = S.lastQueue; S.lastQueue = queue.length;
   const noteBtn = p => `<button class="chip sm" data-log="${p.id}">✍ Noter le résultat</button>`;
   const sec = (title, arr, empty) => `<h2>${title}<span class="count">${arr.length}</span></h2>` +
-    (arr.length ? `<div class="list">${arr.map(p => prospectCard(p)).join('')}</div>` : `<div class="empty">${empty}</div>`);
+    (arr.length ? `<div class="list">${arr.map((p, i) => prospectCard(p, '', i + 1)).join('')}</div>` : `<div class="empty">${empty}</div>`);
   const next = queue[0], nextPhone = next && (next.phones || [])[0];
   const SHOW = 25;
   return `<div class="card hero">
@@ -572,8 +619,10 @@ function viewToday() {
           ${nextPhone ? `<a class="q-call" href="${telHref(nextPhone)}" data-calling="${next.id}" data-phone="${esc(nextPhone)}">${NPPrefs.icon('phone')}<span>Appeler ${fmtPhone(nextPhone)}</span></a><a class="q-wa" href="${waHref(next.whatsapp || nextPhone)}" target="_blank" rel="noopener" data-calling="${next.id}" data-via="whatsapp" data-phone="${esc(next.whatsapp || nextPhone)}" aria-label="WhatsApp">${NPPrefs.icon('wa')}<span>WhatsApp</span></a>` : '<span class="meta">Aucun numéro</span>'}
           <button class="q-note" data-log="${next.id}">Noter le résultat</button>
         </div></div>` : `<div class="empty">${freshDom.length + due.length ? '' : 'File vide : tous tes prospects ont été traités. Les rappels reviendront ici à leur heure.'}</div>`}
+    ${props.length ? `<h2>Relances proposées<span class="count">${props.length}</span></h2>
+      <div class="list">${props.map((p, i) => prospectCard(p, `<button class="chip sm" data-act="sugoff" data-id="${p.id}">Retirer</button>`, i + 1)).join('')}</div>` : ''}
     ${queue.length > 1 ? `<h2>File d'appels<span class="count">${queue.length - 1}</span></h2>
-      <div class="list">${queue.slice(1, SHOW + 1).map(p => prospectCard(p, `${due.includes(p) ? '' : p.priority ? `<span class="badge b-nouveau">Priorité ${esc(p.priority)}</span>` : ''}${noteBtn(p)}`)).join('')}</div>
+      <div class="list">${queue.slice(1, SHOW + 1).map((p, i) => prospectCard(p, `${due.includes(p) ? '' : p.priority ? `<span class="badge b-nouveau">Priorité ${esc(p.priority)}</span>` : ''}${noteBtn(p)}`, i + 2)).join('')}</div>
       ${queue.length - 1 > SHOW ? `<button class="btn block ghost" style="margin-top:10px" data-goto="list" data-status="nouveau">Voir les ${queue.length - 1} prospects de la file</button>` : ''}` : ''}
     ${todayCb.length ? sec("Rappels plus tard aujourd'hui", todayCb, '') : ''}
     ${sec('Rendez-vous', rdvs, 'Aucun rendez-vous programmé.')}
@@ -641,7 +690,7 @@ function viewList() {
     <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 2px 10px">
       <span class="note">${arr.length} prospect${arr.length > 1 ? 's' : ''}</span>
       ${active ? '<button class="chip sm" data-act="resetf">Effacer les filtres</button>' : ''}</div>
-    <div class="list">${arr.map(p => prospectCard(p)).join('') || '<div class="empty">Aucun prospect ne correspond.</div>'}</div>`;
+    <div class="list">${arr.map((p, i) => prospectCard(p, '', i + 1)).join('') || '<div class="empty">Aucun prospect ne correspond.</div>'}</div>`;
 }
 
 function viewWho() {
@@ -669,7 +718,7 @@ function whoResults() {
   return `<h2>${hits.length === 1 ? "C'est ce prospect" : hits.length + ' prospects possibles'}</h2><div class="list">` + hits.map(p => {
     const c = callsOf(p.id)[0];
     return `<div class="card match">
-      <div style="display:flex;gap:12px;align-items:center"><div class="num">${p.num}</div>
+      <div style="display:flex;gap:12px;align-items:center"><div class="num">${rankOf(p)}</div>
         <div style="flex:1;min-width:0"><div class="sh-title" style="font-size:19px;margin:0">${esc(p.name)}</div>
         <div class="note">${esc(p.domain)}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
       <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}</div>
@@ -690,8 +739,8 @@ function statRange() {
 }
 // Indicateurs calculés depuis le journal réel. « Appels » compte des appels ; les autres comptent des prospects distincts.
 const STAT_DEFS = [
-  ['treated', 'Prospects traités', null], ['calls', 'Appels réalisés', null], ['reached', 'Contacts établis', null], ['qual', 'Prospects qualifiés', ['interesse', 'grille', 'rdv', 'client', 'paye']], ['noanswer', 'Sans réponse', ['pasrepondu']],
-  ['hot', 'Intéressés', ['interesse', 'grille']], ['refused', 'Refusés', ['pasinteresse', 'equipe']], ['rdv', 'Rendez-vous', ['rdv']],
+  ['treated', 'Prospects traités', null], ['calls', 'Appels réalisés', null], ['reached', 'Contacts établis', null], ['qual', 'Prospects qualifiés', ['qualifie']], ['noanswer', 'Sans réponse', ['pasrepondu']],
+  ['hot', 'Intéressés', ['interesse', 'grille']], ['rdvev', 'RDV éventuels', ['rdvev']], ['rdv', 'Rendez-vous pris', ['rdv']], ['refused', 'Refusés', ['pasinteresse', 'equipe']],
   ['client', 'Clients convertis', ['client']], ['paid', 'Clients payés', ['paye']]];
 function periodStats(r) {
   const cs = S.calls.filter(c => isCall(c) && c.at.slice(0, 10) >= r.from && c.at.slice(0, 10) <= r.to);
@@ -723,10 +772,11 @@ function viewStats() {
   return `<div class="chips">${[['1', "Aujourd'hui"], ['7', '7 jours'], ['30', '30 jours'], ['custom', 'Période…']].map(([k, l]) => `<button class="chip sm ${S.statPeriod === k ? 'on' : ''}" data-sp="${k}">${l}</button>`).join('')}</div>
     ${S.statPeriod === 'custom' ? `<div class="grid2" style="margin-bottom:10px"><label class="fsel"><span>Du</span><input type="date" id="spFrom" value="${r.from}"></label><label class="fsel"><span>Au</span><input type="date" id="spTo" value="${r.to}"></label></div>` : ''}
     <div class="set-title"><h1>Scoring</h1></div>
-    <div class="card hero"><div class="sub">Mes résultats ${rangeLabel(r)} · touche un chiffre pour voir la liste</div>
+    ${isAdmin() ? `<div class="seg scope"><button class="${S.statScope !== 'team' ? 'on' : ''}" data-act="scope" data-v="me">Moi</button><button class="${S.statScope === 'team' ? 'on' : ''}" data-act="scope" data-v="team">Équipe</button></div>` : ''}
+    ${isAdmin() && S.statScope === 'team' ? `<div id="teamScore"><div class="card"><div class="note">…</div></div></div>` : `<div class="card hero"><div class="sub">Mes résultats ${rangeLabel(r)} · touche un chiffre pour voir la liste</div>
       <div class="kpis kpis4">${STAT_DEFS.map(([k, l]) => `<button class="kpi kbtn" data-stat="${k}"><b>${k === 'calls' ? st.calls : st.lists[k].length}</b><small>${l}</small></button>`).join('')}</div>
-      <div class="note" style="margin-top:8px">Appels réalisés = nombre d'appels ; les autres chiffres = nombre de prospects.</div></div>
-    ${scoringMoney(r)}
+      </div>
+    ${scoringMoney(r)}`}
     <div class="grid2" style="margin-top:12px">
       <button class="btn teal" data-act="report" data-days="1">Rapport du jour</button>
       <button class="btn teal" data-act="report" data-days="7">Rapport 7 jours</button>
@@ -762,7 +812,7 @@ function openStatList(k) {
   const ps = st.lists[k].map(byId).filter(Boolean).sort((a, b) => (b.lastCallAt || '').localeCompare(a.lastCallAt || ''));
   const n = id => S.calls.filter(c => c.prospectId === id && isCall(c) && c.at.slice(0, 10) >= r.from && c.at.slice(0, 10) <= r.to).length;
   openSheet(`<div class="sh-title">${def[1]} · ${k === 'calls' ? st.calls : ps.length}</div><div class="sh-sub">${rangeLabel(r)}${k === 'calls' ? ` · ${ps.length} prospect${ps.length > 1 ? 's' : ''} appelé${ps.length > 1 ? 's' : ''}` : ''}</div>
-    <div class="list" style="margin-top:12px">${ps.map(p => prospectCard(p, k === 'calls' ? `<span class="note">${n(p.id)} appel${n(p.id) > 1 ? 's' : ''}</span>` : '')).join('') || '<div class="empty">Personne sur cette période.</div>'}</div>
+    <div class="list" style="margin-top:12px">${ps.map((p, i) => prospectCard(p, k === 'calls' ? `<span class="note">${n(p.id)} appel${n(p.id) > 1 ? 's' : ''}</span>` : '')).join('') || '<div class="empty">Personne sur cette période.</div>'}</div>
     <button class="btn ghost block" style="margin-top:10px" data-close>Fermer</button>`);
 }
 
@@ -777,6 +827,7 @@ function viewSettings() {
       <div class="set-block"><div class="set-lbl">${I('palette')}<b>Thème</b></div>${seg('settheme', th, [['dark', 'Sombre', 'moon'], ['light', 'Clair', 'sun'], ['auto', 'Auto', '']])}</div>
       <div class="set-block"><div class="set-lbl">${I('lang')}<b>Langue</b></div><div data-notr>${seg('setlang', lg, [['fr', 'Français', ''], ['en', 'English', '']])}</div></div>
     </div>
+    ${isAdmin() ? teamCard() : ''}
     ${catalogCard()}
     ${waCard()}
     ${window.NPSync ? NPSync.privacy() : ''}
@@ -786,7 +837,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v17.2</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v18</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -817,9 +868,10 @@ function viewData() {
     <h2>Domaines</h2>
     <div class="card"><div class="chips" style="flex-wrap:wrap">${S.domains.map(d => `<span class="chip sm">${esc(d)} · ${S.prospects.filter(p => p.domain === d).length}</span>`).join('')}</div>
       <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
+    ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v17.2 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v18 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -835,6 +887,8 @@ function bindView() {
   Object.entries(fmap).forEach(([id, key]) => { const el = $('#' + id, v); if (el) el.onchange = e => { S[key] = e.target.value; saveFilters(); render(); }; });
   ['spFrom', 'spTo'].forEach(id => { const el = $('#' + id, v); if (el) el.onchange = e => { S[id === 'spFrom' ? 'statFrom' : 'statTo'] = e.target.value; render(); }; });
   if (S.tab === 'settings' && window.NPSync) NPSync.bindSettings();
+  if ($('#teamScore', v)) loadTeamScore();
+  if ($('#teamList', v)) loadTeam();
   const wq = $('#whoQ', v);
   if (wq) { wq.oninput = e => { S.whoQuery = e.target.value; $('#whoRes').innerHTML = whoResults(); }; if (!S.whoQuery) setTimeout(() => wq.focus(), 50); }
 }
@@ -872,6 +926,11 @@ const actions = {
   clientedit(t) { openClientEdit(t.dataset.id); },
   saleedit(t) { openSaleEdit(t.dataset.id, t.dataset.sale); },
   modedit(t) { openModEdit(t.dataset.id); },
+  async sugoff(t) { const p = byId(t.dataset.id); if (!p) return; p.sugOff = p.suggestAt; p.updatedAt = localISO(new Date()); await put('prospects', p); render(); },
+  merge() { mergeDups(); },
+  scope(t) { S.statScope = t.dataset.v; render(); },
+  teamadd() { openTeamAdd(); },
+  teampass(t) { openTeamPass(t.dataset.id, t.dataset.email); },
   waedit(t) { openWaEdit(t.dataset.id); },
   geo: () => useGeo(true),
   import: () => { const fi = $('#fileInput'); fi.value = ''; fi.click(); },
@@ -915,7 +974,7 @@ function sendReport(days) {
 /* ---------- Feuilles (sheets) ---------- */
 function openSheet(html) { S.openId = null; if (!(history.state && history.state.sheet)) history.pushState({ tab: S.tab, sheet: true }, '', '#' + S.tab); $('#sheetBody').innerHTML = html; const s = $('#sheet'); s.classList.remove('hidden'); s.setAttribute('aria-hidden', 'false'); $('.sheet-panel').scrollTop = 0; }
 /* ---------- Globe : réagit au travail (onde à chaque appel, anneau aux paliers) ---------- */
-const PIN_COLORS = { nouveau: '#8b909a', pasjoint: '#8b909a', rappeler: '#8b909a', invalide: '#8b909a', interesse: '#62c792', grille: '#e2c05c', rdv: '#7aa2e8', client: '#62c792', paye: '#a98fe6', pasinteresse: '#e5747e', equipe: '#e5747e' };
+const PIN_COLORS = { rdvev: '#e2c05c', qualifie: '#5fd3c8', nouveau: '#8b909a', pasjoint: '#8b909a', rappeler: '#8b909a', invalide: '#8b909a', interesse: '#62c792', grille: '#e2c05c', rdv: '#7aa2e8', client: '#62c792', paye: '#a98fe6', pasinteresse: '#e5747e', equipe: '#e5747e' };
 function globeReact(p, before, after) {
   if (!window.NPGlobe) return;
   const z = zoneOf(p);
@@ -956,7 +1015,7 @@ function openZone(label) {
   const ps = S.prospects.filter(p => zoneOf(p).label === label).sort((a, b) => a.name.localeCompare(b.name));
   const z = ps.length ? zoneOf(ps[0]) : null;
   openSheet(`<div class="sh-title">${esc(label)} · ${ps.length}</div><div class="sh-sub">${z && !z.exact ? 'Repère placé au centre de la commune' : 'Prospects de cette zone'}</div>
-    <div class="list" style="margin-top:12px">${ps.map(p => prospectCard(p)).join('') || '<div class="empty">Personne dans cette zone.</div>'}</div>
+    <div class="list" style="margin-top:12px">${ps.map((p, i) => prospectCard(p, '', i + 1)).join('') || '<div class="empty">Personne dans cette zone.</div>'}</div>
     <button class="btn ghost block" style="margin-top:10px" data-close>Fermer</button>`);
   if (z && window.NPGlobe) NPGlobe.focus(z);
 }
@@ -990,7 +1049,7 @@ function openProspect(id) {
   const calls = callsOf(id);
   const info = [['Sous-catégorie', p.category], ['WhatsApp confirmé', p.whatsapp ? fmtPhone(p.whatsapp) : ''], ['Site web', p.website], ['Priorité', p.priority], ['Problème', p.problem], ['Service', p.service], ['Objectif', p.goal], ['E-mail', p.email]].filter(x => x[1]);
   openSheet(`
-    <div style="display:flex;gap:12px;align-items:center"><div class="num" style="min-width:48px;height:48px;font-size:17px">${p.num}</div>
+    <div style="display:flex;gap:12px;align-items:center"><div class="num" style="min-width:48px;height:48px;font-size:17px">${rankOf(p)}</div>
       <div style="flex:1;min-width:0"><div class="sh-title">${esc(p.name)}</div><div class="sh-sub">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
     <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}${p.rdvPlace && p.nextType === 'rdv' ? `<span class="note">· ${esc(p.rdvPlace)}</span>` : ''}${!zoneOf(p).exact ? '<span class="note">Repère approximatif · centre de la ville</span>' : ''}</div>
     ${(p.phones || []).map(n => `<div class="phone-line"><b>${fmtPhone(n)}</b><div class="acts">
@@ -1014,7 +1073,7 @@ function openProspect(id) {
     ${statusTrail(p) }
     <h2>Historique<span class="count">${calls.length}</span></h2>
     ${calls.length ? `<div class="timeline">${calls.map(c => `<div class="tl"><div class="when">${fmtWhen(c.at)} · ${CH_LABEL[c.channel] || ''}${c.phone ? ' · ' + fmtPhone(c.phone) : ''}</div>
-      <div class="what">${c.outcome === 'statut' ? 'Statut changé à la main : ' + esc(STATUS[c.status]?.label || '') : esc(OUT[c.outcome]?.label || c.outcome)}${c.nextAt ? ` <span class="note">→ ${c.outcome === 'rdv' ? 'RDV' : 'rappel'} ${fmtWhen(c.nextAt)}</span>` : ''}</div>
+      <div class="what">${c.outcome === 'statut' ? 'Statut changé à la main : ' + esc(STATUS[c.status]?.label || '') : esc(OUT[c.outcome]?.label || c.outcome)}${c.nextAt ? ` <span class="note">→ ${['rdv', 'qualifie'].includes(c.outcome) ? 'RDV' : 'rappel'} ${fmtWhen(c.nextAt)}</span>` : ''}</div>
       ${c.summary ? `<div class="sum">${esc(c.summary)}</div>` : ''}
       <button class="chip sm" style="margin-top:6px" data-delcall="${c.id}">Supprimer</button></div>`).join('')}</div>` : '<div class="empty">Aucun appel noté pour l\'instant.</div>'}
     <button class="btn danger block" style="margin-top:16px" id="btnDelP">Supprimer cette fiche</button>
@@ -1062,7 +1121,7 @@ function openLog(id, channel = 'sortant', phone, quick = false) {
   const st = { outcome: null, channel, phone: phone || (p.phones || [])[0] || '' };
   openSheet(`
     <div class="sh-title">${quick ? 'Résultat de l\'appel' : 'Noter l\'appel'}</div>
-    <div class="sh-sub">n°${p.num} · ${esc(p.name)}</div>
+    <div class="sh-sub">${esc(p.name)}</div>
     ${quick ? `<div class="field"><textarea id="logSumQ" class="sum-q" rows="1" placeholder="Résumé (facultatif)"></textarea></div>` : ''}
     <div class="chips" style="margin-top:12px">${Object.entries(CHANNELS).map(([k, l]) => `<button class="chip ${k === st.channel ? 'on' : ''}" data-ch="${k}">${l}</button>`).join('')}</div>
     ${(p.phones || []).length > 1 ? `<div class="field"><label>Numéro utilisé</label><select id="logPhone">${p.phones.map(n => `<option value="${n}" ${n === st.phone ? 'selected' : ''}>${fmtPhone(n)}</option>`).join('')}</select></div>` : ''}
@@ -1081,7 +1140,7 @@ function openLog(id, channel = 'sortant', phone, quick = false) {
     if (b.dataset.ch) { st.channel = b.dataset.ch; panel.querySelectorAll('[data-ch]').forEach(x => x.classList.toggle('on', x === b)); }
     if (b.dataset.oc) {
       st.outcome = b.dataset.oc; panel.querySelectorAll('[data-oc]').forEach(x => x.classList.toggle('on', x === b)); renderWhen(st.outcome);
-      const nd = OUT[st.outcome].needs; if (quick && nd !== 'callback' && nd !== 'rdv') return save();
+      const nd = OUT[st.outcome].needs; if (quick && !['callback', 'rdv', 'rdvopt'].includes(nd)) return save();
     }
     if (b.dataset.quick) { const ta = $('#logSum'); ta.value = (ta.value.trim() ? ta.value.trim() + '. ' : '') + b.dataset.quick; ta.focus(); }
     if (b.dataset.when) { $('#logWhen').value = quickWhen(b.dataset.when); panel.querySelectorAll('[data-when]').forEach(x => x.classList.toggle('on', x === b)); if (quick && OUT[st.outcome].needs === 'callback') return save(); }
@@ -1101,9 +1160,9 @@ function openLog(id, channel = 'sortant', phone, quick = false) {
     let msg = 'Appel enregistré ✓';
     if (st.outcome === 'pasrepondu' && !when) {
       const tries = missStreak(p.id) + 1;
-      if (tries < MAX_TRIES) { call.nextAt = retryAt(p.id); call.auto = 1; msg = 'Relance ' + fmtWhen(call.nextAt); }
-      else msg = 'Sorti de la file · ' + MAX_TRIES + ' essais sans réponse';
-    }
+      if (tries < MAX_TRIES) { call.suggestAt = proposeAt(p.id); msg = 'Sans réponse · relance proposée ' + fmtWhen(call.suggestAt); }
+      else msg = 'Sans réponse · ' + MAX_TRIES + ' essais';
+    } else if (OUT[st.outcome].status && OUT[st.outcome].status !== 'nouveau') msg = 'Rangé dans « ' + (STATUS[OUT[st.outcome].status] || {}).label + ' »';
     const before = S.calls.filter(c => c.at.slice(0, 10) === call.at.slice(0, 10) && isCall(c)).length;
     await put('calls', call); S.calls.push(call);
     await recompute(p);
@@ -1118,6 +1177,12 @@ function missStreak(id) {
   let n = 0;
   for (const c of callsOf(id)) { if (c.outcome === 'note') continue; if (c.outcome === 'pasrepondu') n++; else break; }
   return n;
+}
+/* Relance proposée (jamais lancée seule) : quelques heures plus tard si la journée le permet, sinon le créneau de demain */
+function proposeAt(id) {
+  const d = new Date(Date.now() + 3 * 36e5);
+  if (d.getHours() >= 9 && d.getHours() < 19 && dayKey(d) === dayKey(new Date())) { d.setMinutes(0, 0, 0); return localISO(d); }
+  return retryAt(id);
 }
 /* Créneau de relance : demain (lundi si dimanche), à une heure pas encore essayée, la meilleure selon le journal */
 const RETRY_SLOTS = [9, 11, 14, 16, 18];
@@ -1134,7 +1199,7 @@ function retryAt(id) {
   return localISO(d);
 }
 /* Taux de décroché par heure, tiré du journal (appels sortants) */
-const REACHED = ['rappeler', 'interesse', 'grille', 'rdv', 'pasinteresse', 'equipe', 'client', 'paye'];
+const REACHED = ['rappeler', 'interesse', 'rdvev', 'qualifie', 'grille', 'rdv', 'pasinteresse', 'equipe', 'client', 'paye'];
 function hourRates(days) {
   const from = days ? Date.now() - days * 864e5 : 0, r = {};
   S.calls.forEach(c => {
@@ -1147,9 +1212,9 @@ function hourRates(days) {
 function renderWhen(k) {
   const o = OUT[k], box = $('#whenBox');
   if (!o.needs) { box.innerHTML = ''; return; }
-  const rdv = o.needs === 'rdv';
+  const rdv = o.needs === 'rdv' || o.needs === 'rdvopt';
   const opt = o.needs === 'opt';
-  box.innerHTML = `<div class="field"><label>${rdv ? 'Date et heure du rendez-vous' : opt ? 'Prochaine relance (facultatif)' : 'Quand rappeler'}</label>
+  box.innerHTML = `<div class="field"><label>${o.needs === 'rdvopt' ? 'Date du rendez-vous (facultatif)' : rdv ? 'Date et heure du rendez-vous' : opt ? 'Prochaine relance (facultatif)' : 'Quand rappeler'}</label>
     <input type="datetime-local" id="logWhen">
     <div class="quick">${(rdv ? [['tomorrow10', 'Demain 10 h'], ['fri10', 'Vendredi 10 h'], ['mon10', 'Lundi 10 h']] :
       [['1h', 'Dans 1 h'], ['tonight', 'Ce soir 18 h'], ['tomorrow9', 'Demain 9 h'], ['tomorrow15', 'Demain 15 h'], ['3d', 'Dans 3 jours'], ['mon10', 'Lundi 10 h']])
@@ -1176,19 +1241,19 @@ function derive(p) {
     const cst = c.outcome === 'statut' ? c.status : o.status;
     if (cst) status = cst;
     if (cst || c.nextAt) {
-      nextAt = c.nextAt || null; nextType = c.nextAt ? ((c.outcome === 'rdv' || cst === 'rdv') ? 'rdv' : 'rappel') : null; place = c.place || '';
+      nextAt = c.nextAt || null; nextType = c.nextAt ? ((['rdv', 'qualifie'].includes(c.outcome) || ['rdv', 'qualifie'].includes(cst)) ? 'rdv' : 'rappel') : null; place = c.place || '';
     }
   }
   if (CLOSED.includes(status) && nextType !== 'rdv') { nextAt = null; nextType = null; }
   const last = calls[0];
-  return { status, nextAt, nextType, rdvPlace: place, lastCallAt: last ? last.at : null, misses: status === 'pasjoint' ? missStreak(p.id) : 0,
+  return { status, nextAt, nextType, rdvPlace: place, lastCallAt: last ? last.at : null, misses: status === 'pasjoint' ? missStreak(p.id) : 0, suggestAt: (() => { const l = calls.find(c => c.outcome !== 'note'); return l && l.outcome === 'pasrepondu' && l.suggestAt ? l.suggestAt : null; })(),
     lastSummary: last ? (OUT[last.outcome]?.label || '') + (last.summary ? ' · ' + last.summary : '') : '' };
 }
 
 function openEdit(id, preset = {}) {
   const p = id ? byId(id) : { name: '', domain: S.listDomain !== 'Tous' ? S.listDomain : S.domains[0], phones: [], city: '', website: '', priority: '', notes: '', problem: '', service: '', email: '', ...preset };
   openSheet(`<div class="sh-title">${id ? 'Modifier la fiche' : 'Nouveau prospect'}</div>
-    ${id ? `<div class="sh-sub">Fiche n°${p.num}</div>` : '<div class="sh-sub">Le n° de fiche est attribué automatiquement.</div>'}
+    
     <div class="field"><label>Nom de l'entreprise *</label><input id="fName" value="${esc(p.name)}"></div>
     <div class="field"><label>Sous-catégorie / spécialité</label><input id="fCategory" value="${esc(p.category || '')}" placeholder="Ex. Installation de chambres froides"></div>
     <div class="field"><label>WhatsApp confirmé (facultatif)</label><input id="fWhatsApp" type="tel" value="${p.whatsapp ? esc(fmtPhone(p.whatsapp)) : ''}" placeholder="Numéro WhatsApp vérifié"></div>
@@ -1208,13 +1273,13 @@ function openEdit(id, preset = {}) {
     const phones = extractPhones($('#fPh').value);
     const whatsapp = extractPhones($('#fWhatsApp').value)[0] || '';
     const dup = phones.length && S.prospects.find(x => x.id !== id && (x.phones || []).some(n => phones.some(m => phoneKey(m) === phoneKey(n))));
-    if (dup && !confirm(`Ce numéro est déjà sur la fiche n°${dup.num} « ${dup.name} ». Enregistrer quand même ?`)) return;
+    if (dup) { toast(`Ce numéro est déjà sur la fiche « ${dup.name} »`); closeSheet(); openProspect(dup.id); return; }
     const obj = id ? p : { id: uid(), num: await nextNum(), status: 'nouveau', createdAt: localISO(new Date()), intro: '', goal: '', service: '', maps: '' };
     Object.assign(obj, { name, domain: $('#fDom').value, category: $('#fCategory').value.trim(), whatsapp, phones, city: $('#fCity').value.trim(), priority: $('#fPrio').value, website: $('#fWeb').value.trim(),
       email: $('#fMail').value.trim(), problem: $('#fProb').value.trim(), notes: $('#fNotes').value.trim(), updatedAt: localISO(new Date()) });
     ensureDomain(obj.domain);
     await put('prospects', obj); if (!id) S.prospects.push(obj);
-    closeSheet(); render(); toast(id ? 'Fiche mise à jour' : `Fiche n°${obj.num} créée`);
+    closeSheet(); render(); toast(id ? 'Fiche mise à jour' : 'Fiche créée');
     if (!id) openProspect(obj.id);
   };
 }
@@ -1373,7 +1438,7 @@ async function restoreBackup(j) {
 /* ---------- Exports ---------- */
 const slug = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40);
 const vEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
-function contactName(p) { return `Prospect - ${p.name.replace(/\s*\(fiche[^)]*\)/i, '').trim()} (n°${p.num})`; }
+function contactName(p) { return `Prospect - ${p.name.replace(/\s*\(fiche[^)]*\)/i, '').trim()}`; }
 function vcard(list) {
   return list.filter(p => (p.phones || []).length).map(p => {
     const fn = contactName(p);
@@ -1381,7 +1446,7 @@ function vcard(list) {
       ...p.phones.map(n => `TEL;TYPE=WORK,VOICE:${vcfTel(n)}`),
       ...(p.email ? [`EMAIL;TYPE=WORK:${p.email}`] : []),
       `CATEGORIES:Prospects Pulse Work,${vEsc(p.domain)}`,
-      `NOTE:${vEsc(`Fiche n°${p.num} · ${p.domain}${p.city ? ' · ' + p.city : ''} · ajouté depuis Pulse Work`)}`,
+      `NOTE:${vEsc(`${p.domain}${p.city ? ' · ' + p.city : ''} · ajouté depuis Pulse Work`)}`,
       'END:VCARD'].join('\r\n');
   }).join('\r\n') + '\r\n';
 }
@@ -1423,7 +1488,7 @@ async function wipeAll() {
 }
 
 /* ---------- v16 étape 3 : catalogue, fiches clients, ventes et commissions ---------- */
-// Règle validée : commission commerciale = 40 % du MONTANT TOTAL de la vente, part Numérika Market = 60 %.
+// Règle validée : commission commerciale = 40 % du MONTANT TOTAL de la vente, part Pulse Work = 60 %.
 // Calculée sur la vente totale, quel que soit le calendrier de paiement du client.
 const RATE_SELLER = 0.40, RATE_HOUSE = 0.60;
 const DEFAULT_CATALOG = [
@@ -1455,8 +1520,8 @@ function clientCard(p) {
         <span><b>${esc(s.label)}</b><small>${fmtWhen(s.at, false)} · encaissé ${money(x.paid)}</small></span><b>${money(x.amount)}</b></button>`; }).join('') +
       `<div class="split">
         <div><small>Total vendu</small><b>${money(tot.amount)}</b></div>
-        <div><small>Commission (40 %)</small><b class="c-sel">${money(tot.seller)}</b></div>
-        <div><small>Numérika Market (60 %)</small><b>${money(tot.house)}</b></div>
+        ${isAdmin() ? '' : `<div><small>Commission (40 %)</small><b class="c-sel">${money(tot.seller)}</b></div>
+        <div><small>Pulse Work (60 %)</small><b>${money(tot.house)}</b></div>`}
         <div><small>Encaissé</small><b>${money(tot.paid)}</b></div>
         <div><small>Reste à encaisser</small><b class="${tot.due ? 'c-due' : ''}">${money(tot.due)}</b></div></div>`
       : '<div class="note">Aucune vente enregistrée. Une opportunité peut rester ouverte sans vente.</div>'}
@@ -1500,7 +1565,7 @@ function openSaleEdit(id, saleId) {
     ${s.id ? '<button class="btn danger block" style="margin-top:8px" id="slDel">Supprimer cette vente</button>' : ''}
     <button class="btn ghost block" data-open="${p.id}">Revenir à la fiche</button>`);
   const upd = () => { const x = saleSplit({ amount: toInt($('#slAmt').value), paid: toInt($('#slPaid').value) });
-    $('#slSplit').innerHTML = `<div><small>Commission (40 %)</small><b class="c-sel">${money(x.seller)}</b></div><div><small>Numérika Market (60 %)</small><b>${money(x.house)}</b></div><div><small>Reste à encaisser</small><b>${money(x.due)}</b></div>`; };
+    $('#slSplit').innerHTML = `${isAdmin() ? '' : `<div><small>Commission (40 %)</small><b class="c-sel">${money(x.seller)}</b></div><div><small>Pulse Work (60 %)</small><b>${money(x.house)}</b></div>`}<div><small>Reste à encaisser</small><b>${money(x.due)}</b></div>`; };
   $('#slMod').onchange = () => { const m = modById($('#slMod').value); if (m) { if (!$('#slLbl').value.trim()) $('#slLbl').value = m.name; if (m.price && !toInt($('#slAmt').value)) $('#slAmt').value = m.price; } upd(); };
   ['#slAmt', '#slPaid'].forEach(k => $(k).oninput = upd); upd();
   $('#slSave').onclick = async () => {
@@ -1512,7 +1577,7 @@ function openSaleEdit(id, saleId) {
     p.sales = [...(p.sales || []).filter(x => x.id !== row.id), row].sort((a, b) => String(a.at).localeCompare(String(b.at)));
     if (!p.client) p.client = { resp: '', whatsapp: p.whatsapp || '', sector: p.domain || '', address: p.city || '', offered: [], wanted: [], state: 'gagne', notes: '' };
     else if (p.client.state !== 'gagne') p.client.state = 'gagne';
-    await saveP(p); openProspect(p.id); render(); toast(`Vente enregistrée · commission ${money(amount * RATE_SELLER)}`);
+    await saveP(p); openProspect(p.id); render(); toast(isAdmin() ? 'Vente enregistrée ✓' : `Vente enregistrée · commission ${money(amount * RATE_SELLER)}`);
   };
   if ($('#slDel')) $('#slDel').onclick = async () => { if (!confirm('Supprimer cette vente ?')) return; p.sales = (p.sales || []).filter(x => x.id !== s.id); await saveP(p); openProspect(p.id); render(); toast('Vente supprimée'); };
 }
@@ -1598,13 +1663,74 @@ function scoringMoney(r) {
   return `<h2>Ventes et commissions<span class="count">${ss.length}</span></h2>
     <div class="card"><div class="split big">
       <div><small>Chiffre d'affaires</small><b>${money(t.amount)}</b></div>
-      <div><small>Ma commission (40 %)</small><b class="c-sel">${money(t.seller)}</b></div>
-      <div><small>Part Numérika Market (60 %)</small><b>${money(t.house)}</b></div>
+      ${isAdmin() ? '' : `<div><small>Ma commission (40 %)</small><b class="c-sel">${money(t.seller)}</b></div>
+      <div><small>Part Pulse Work (60 %)</small><b>${money(t.house)}</b></div>`}
       <div><small>Encaissé</small><b>${money(t.paid)}</b></div>
       <div><small>Reste à encaisser</small><b class="${t.due ? 'c-due' : ''}">${money(t.due)}</b></div></div>
     ${ss.length ? `<div style="margin-top:10px">${ss.map(s => `<button class="sale-row" data-open="${s.p.id}"><span><b>${esc(s.label)}</b><small>${esc(s.p.name)} · ${fmtWhen(s.at, false)}</small></span><b>${money(s.amount)}</b></button>`).join('')}</div>`
-      : `<div class="note" style="margin-top:8px">Aucune vente enregistrée ${rangeLabel(r).startsWith('du') ? rangeLabel(r) : 'le ' + rangeLabel(r)}. Une vente s'enregistre depuis la fiche du prospect, rubrique Fiche client.</div>`}
-    <div class="note" style="margin-top:8px">La commission est calculée sur le montant total vendu, même si le client paie en plusieurs fois.</div></div>`;
+      : `<div class="note" style="margin-top:8px">Aucune vente</div>`}</div>`;
+}
+/* ---------- Administrateur : équipe et scoring collectif ---------- */
+const isAdmin = () => !!(window.NPSync && NPSync.isAdmin);
+const who = u => u.name || u.email.split('@')[0];
+async function loadTeamScore() {
+  const box = $('#teamScore'); if (!box) return;
+  const r = statRange();
+  let d; try { d = await NPSync.admin.scoring(r.from, r.to); } catch (e) { box.innerHTML = `<div class="card"><div class="note">${esc(e.code === 'net' ? 'Hors ligne' : e.message)}</div></div>`; return; }
+  if (!$('#teamScore')) return;
+  const rows = d.rows, sum = k => rows.reduce((a, x) => a + (x[k] || 0), 0);
+  const comm = x => x.role === 'admin' ? 0 : Math.round(x.ca * RATE_SELLER);
+  const commTot = rows.reduce((a, x) => a + comm(x), 0), caTot = sum('ca');
+  const K = [['calls', 'Appels'], ['reached', 'Contacts'], ['qual', 'Qualifiés'], ['rdvev', 'RDV éventuels'], ['rdv', 'RDV pris'], ['clients', 'Clients']];
+  box.innerHTML = `<div class="card hero"><div class="sub">Équipe · ${esc(rangeLabel(r))} · ${rows.length} compte${rows.length > 1 ? 's' : ''}</div>
+      <div class="kpis kpis4">${K.map(([k, l]) => `<div class="kpi"><b>${sum(k)}</b><small>${l}</small></div>`).join('')}</div></div>
+    <div class="card"><div class="split big">
+      <div><small>Chiffre d'affaires</small><b>${money(caTot)}</b></div>
+      <div><small>Commissions commerciaux</small><b class="c-sel">${money(commTot)}</b></div>
+      <div><small>Part Pulse Work</small><b>${money(caTot - commTot)}</b></div>
+      <div><small>Encaissé</small><b>${money(sum('paid'))}</b></div></div></div>
+    <h2>Par compte</h2>
+    ${rows.map(x => `<div class="card team-row"><div class="tr-head"><b>${esc(who(x))}</b>${x.role === 'admin' ? '<span class="badge b-violet">Admin</span>' : ''}<small>${esc(x.email)}</small></div>
+      <div class="tr-nums">${K.map(([k, l]) => `<span><b>${x[k] || 0}</b><small>${l}</small></span>`).join('')}</div>
+      <div class="tr-money"><span>CA <b>${money(x.ca)}</b></span>${x.role === 'admin' ? '' : `<span>Commission <b class="c-sel">${money(comm(x))}</b></span>`}</div></div>`).join('')}`;
+}
+function teamCard() {
+  return `<h2>Équipe</h2><div class="card set-card"><div id="teamList"><div class="note" style="padding:12px">…</div></div>
+    <button class="set-row" data-act="teamadd"><span><b>＋ Ajouter un compte</b></span></button></div>`;
+}
+async function loadTeam() {
+  const box = $('#teamList'); if (!box) return;
+  let d; try { d = await NPSync.admin.users(); } catch (e) { box.innerHTML = `<div class="note" style="padding:12px">${esc(e.code === 'net' ? 'Hors ligne' : e.message)}</div>`; return; }
+  if (!$('#teamList')) return;
+  box.innerHTML = d.users.map(u => `<div class="set-row"><span><b>${esc(who(u))}${u.role === 'admin' ? ' · Admin' : ''}</b><small>${esc(u.email)}${u.lastSeen ? ' · vu ' + fmtWhen(localISO(new Date(u.lastSeen))) : ''}</small></span>
+    ${u.role === 'admin' ? '' : `<button class="chip sm" data-act="teampass" data-id="${esc(u.id)}" data-email="${esc(u.email)}">Mot de passe</button>`}</div>`).join('');
+}
+const genPass = () => { const a = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint32Array(12); crypto.getRandomValues(b); return [...b].map(x => a[x % a.length]).join(''); };
+function openTeamAdd() {
+  const pw = genPass();
+  openSheet(`<div class="sh-title">Nouveau compte</div>
+    <div class="field"><label for="tmName">Prénom</label><input id="tmName" autocomplete="off"></div>
+    <div class="field"><label for="tmMail">E-mail</label><input id="tmMail" type="email" autocomplete="off"></div>
+    <div class="field"><label for="tmPass">Mot de passe provisoire</label><input id="tmPass" value="${pw}" autocomplete="new-password"></div>
+    <div class="err-line" id="tmErr"></div>
+    <button class="btn primary block" id="tmSave">Créer le compte</button>
+    <button class="btn ghost block" data-close>Annuler</button>`);
+  $('#tmSave').onclick = async () => {
+    const b = $('#tmSave'); b.disabled = true;
+    try { await NPSync.admin.create($('#tmMail').value.trim(), $('#tmPass').value, $('#tmName').value.trim()); closeSheet(); render(); toast('Compte créé ✓'); }
+    catch (e) { $('#tmErr').textContent = e.code === 'net' ? 'Hors ligne' : e.message; b.disabled = false; }
+  };
+}
+function openTeamPass(id, email) {
+  openSheet(`<div class="sh-title">Nouveau mot de passe</div><div class="sh-sub">${esc(email)}</div>
+    <div class="field"><label for="tpPass">Mot de passe provisoire</label><input id="tpPass" value="${genPass()}" autocomplete="new-password"></div>
+    <div class="err-line" id="tpErr"></div>
+    <button class="btn primary block" id="tpSave">Enregistrer</button>
+    <button class="btn ghost block" data-close>Annuler</button>`);
+  $('#tpSave').onclick = async () => {
+    try { await NPSync.admin.reset(id, $('#tpPass').value); closeSheet(); toast('Mot de passe changé ✓'); }
+    catch (e) { $('#tpErr').textContent = e.code === 'net' ? 'Hors ligne' : e.message; }
+  };
 }
 
 /* ---------- Démarrage ---------- */
@@ -1625,9 +1751,10 @@ function scoringMoney(r) {
   render();
   const boot = $('#boot');
   let callBack = false; try { const c = JSON.parse(localStorage.getItem('np-call') || 'null'); callBack = !!(c && Date.now() - c.t < 2 * 36e5); } catch (e) {}
-  if (isLocked()) { wasLocked = true; if (boot) splash(Math.max(450, 1400 - performance.now()), boot); }
-  else if (introDue()) { S.tab = 'home'; render(); playIntro(); }
-  else if (boot) splash(callBack ? 250 : Math.max(600, 1500 - performance.now()), boot);
+  if (isLocked()) { wasLocked = true; fadeBoot(boot); }
+  else if (callBack) fadeBoot(boot);
+  else if (boot) opening(boot, introDue() ? 'today' : null);
+  try { localStorage.setItem('np-intro-day', dayKey(new Date())); } catch (e) {}
   if (!isLocked() && !introOn && recent && start === last.tab) {
     if (last.y) requestAnimationFrame(() => window.scrollTo(0, last.y));
     let pc = null; try { pc = JSON.parse(localStorage.getItem('np-call') || 'null'); localStorage.removeItem('np-call'); } catch (e) {}

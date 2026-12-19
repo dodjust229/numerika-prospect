@@ -6,7 +6,7 @@
   var DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
   var ATTR = 'Relief <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a>'; /* OpenFreeMap, OpenMapTiles et OpenStreetMap sont crédités par la source des tuiles elle-même */
   var NICHE = ['#7fe9ff', '#b69bff', '#ffb36b', '#8ff5c8', '#ff8fb8', '#ffe27a', '#6fb8ff', '#c6ff8f'];
-  var CLOSE_Z = 4.6, closeZ = CLOSE_Z;
+  var CLOSE_Z = 2, closeZ = CLOSE_Z;
   var map = null, box = null, state = 'idle', until = 0, pulseRaf = 0, lastPulse = 0, ver = '';
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   try { ver = (document.querySelector('script[src*="map.js"]').src.match(/\?v=(\d+)/) || [])[1] || ''; } catch (e) {}
@@ -51,6 +51,9 @@
   /* Habillage sombre assorti à l'application : bleu nuit, routes fines, noms lisibles */
   function restyle() {
     var en = document.documentElement.lang === 'en';
+    /* Vue globe façon Google Maps : la Terre ronde de loin, la carte à plat en approchant */
+    try { map.setProjection({ type: 'globe' }); } catch (e) {}
+    try { map.setSky({ 'sky-color': '#0a1f3d', 'horizon-color': '#1d4f7a', 'fog-color': '#07162b', 'sky-horizon-blend': .6, 'horizon-fog-blend': .5, 'fog-ground-blend': .9, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 6, .6, 9, 0] }); } catch (e) {}
     var name = ['coalesce', ['get', en ? 'name:en' : 'name:fr'], ['get', 'name:latin'], ['get', 'name']];
     map.getStyle().layers.forEach(function (l) {
       var id = l.id, t = l.type;
@@ -133,9 +136,12 @@
       maplibregl.setMaxParallelImageRequests && maplibregl.setMaxParallelImageRequests(12);
       map = new maplibregl.Map({
         container: box.querySelector('.npmap-c'), style: STYLE, center: [v.lon, v.lat], zoom: v.zoom, pitch: 0, bearing: 0,
-        attributionControl: false, maxPitch: 55, minZoom: 1, fadeDuration: 150, pixelRatio: Math.min(2, window.devicePixelRatio || 1),
+        attributionControl: false, maxPitch: 55, minZoom: .5, fadeDuration: 150, pixelRatio: Math.min(2, window.devicePixelRatio || 1),
         antialias: false, renderWorldCopies: false, dragRotate: true, pitchWithRotate: true
       });
+      /* Même place que le globe à l'écran (il est souvent dans le haut de l'accueil), puis glisse au centre */
+      var padB = v.y != null ? Math.max(0, Math.round(innerHeight * (1 - 2 * v.y))) : 0;
+      if (padB && !v.bounds) try { map.setPadding({ top: 0, bottom: padB, left: 0, right: 0 }); } catch (e) {}
       /* Pays touché : la carte cadre tout le pays */
       if (v.bounds) { try { var bb = v.bounds, w = bb[0][0], e2 = bb[1][0]; if (e2 < w) e2 += 360; map.fitBounds([[w, Math.max(-84, bb[0][1])], [e2, Math.min(84, bb[1][1])]], { padding: 40, duration: 0, maxZoom: 9 }); } catch (e) {} }
       map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: ATTR }), 'bottom-left');
@@ -145,9 +151,10 @@
       function show() {
         if (shown || state !== 'loading') return; shown = true; clearTimeout(guard);
         state = 'open'; box.classList.add('on'); document.body.classList.add('map-on');
-        closeZ = Math.max(1.3, Math.min(CLOSE_Z, map.getZoom() - 1.6));
+        closeZ = Math.max(.9, Math.min(CLOSE_Z, map.getZoom() - 1.4));
         if (window.NPGlobe && NPGlobe.pause) setTimeout(function () { if (state === 'open') NPGlobe.pause(true); }, 700);
-        if (!reduce) map.easeTo(v.bounds ? { pitch: 30, duration: 1200 } : { zoom: v.zoom + 1.3, pitch: 42, duration: 1400 });
+        if (!reduce && v.bounds) map.easeTo({ pitch: 25, duration: 1200 });
+        else if (padB) map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: reduce ? 0 : 1200 });
         if (!pulseRaf) pulseRaf = requestAnimationFrame(pulse);
       }
       map.once('load', function () { map.once('idle', show); setTimeout(show, 2500); });
@@ -157,7 +164,10 @@
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && state === 'open' && !pulseRaf) pulseRaf = requestAnimationFrame(pulse); });
   addEventListener('offline', function () { if (state === 'loading') fail(); });
+  var warmed = false;
+  function warm() { if (warmed || navigator.onLine === false || window.maplibregl) return; warmed = true; try { fetch('vendor/maplibre/maplibre-gl.js?v=' + ver).catch(function () {}); fetch(STYLE, { mode: 'cors' }).catch(function () {}); } catch (e) {} }
   window.NPMap = {
+    warm: warm,
     open: open, close: close,
     isOpen: function () { return state === 'open' || state === 'loading'; },
     flyTo: function (lon, lat, zoom) { if (map && state === 'open') map.flyTo({ center: [lon, lat], zoom: zoom || 15, pitch: 45, duration: reduce ? 0 : 1600 }); },

@@ -484,33 +484,44 @@ body.map-on #globeBtn{display:none}
 html.theme-light body:not(.is-home) .wa-tpl .chip{color:#16794a;background:rgba(47,193,113,.10)}
 .logo img,.gate-logo img{width:100%;height:100%;border-radius:inherit;display:block;object-fit:cover}
 .logo:has(img),.gate-logo:has(img){background:#050c1c;overflow:hidden}
-/* ---------- Ouverture courte Pulse ---------- */
-.boot{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:radial-gradient(80% 60% at 50% 45%,#0f2a4f 0,#050c1c 60%,#02060f 100%);transition:opacity .35s ease;cursor:pointer}
-.boot.out{opacity:0;pointer-events:none}
-.boot-core{position:relative;display:grid;justify-items:center;gap:18px}
-.boot-mark{position:relative;width:96px;height:96px;border-radius:50%;overflow:hidden;box-shadow:0 0 44px rgba(56,217,245,.5);animation:bootIn .6s cubic-bezier(.2,.8,.2,1) both}
-.boot-mark img{width:100%;height:100%;object-fit:cover;display:block}
-.boot-ring{position:absolute;top:0;left:50%;width:96px;height:96px;margin-left:-48px;border-radius:50%;border:2px solid rgba(127,233,255,.75);opacity:0;animation:bootRing 1.5s ease-out .15s infinite}
-.boot-ring.r2{animation-delay:.65s}
-.boot-name{font-weight:800;letter-spacing:6px;font-size:15px;color:#eafaff;opacity:0;animation:bootTxt .5s .25s ease both}
-.boot-name span{color:#7fe9ff}
-.boot-bar{width:120px;height:2px;border-radius:2px;background:rgba(127,233,255,.15);overflow:hidden}
-.boot-bar i{display:block;height:100%;background:linear-gradient(90deg,#7fe9ff,#b69bff);transform-origin:left;animation:bootBar var(--d,1.5s) linear both}
-.boot .intro-skip{z-index:2}
-@keyframes bootIn{from{opacity:0;transform:scale(.82)}to{opacity:1;transform:none}}
-@keyframes bootRing{0%{opacity:.8;transform:scale(1)}100%{opacity:0;transform:scale(2.3)}}
-@keyframes bootTxt{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-@keyframes bootBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-@media (prefers-reduced-motion:reduce){.boot-ring{display:none}.boot-mark,.boot-name,.boot-bar i{animation:none;opacity:1}}
 /* ---------- v17.2 : bouton central en globe, ouverture plus fluide ---------- */
 .bottom button.who .ico{position:relative;overflow:visible;background:url(icons/pw-orb-128.png) center/cover no-repeat;color:#fff;box-shadow:0 0 0 5px var(--surf-b),0 0 18px rgba(56,217,245,.55),0 10px 22px -8px rgba(0,0,0,.8)}
 .bottom button.who .ico::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:1px solid rgba(127,233,255,.55);animation:orbHalo 4.5s ease-in-out infinite;pointer-events:none}
 .bottom button.who .ico .ic{width:21px;height:21px;stroke-width:2.1;filter:drop-shadow(0 1px 3px rgba(0,10,30,.9))}
 @keyframes orbHalo{0%,100%{opacity:.35;transform:scale(1)}50%{opacity:.9;transform:scale(1.06)}}
 @media (prefers-reduced-motion:reduce){.bottom button.who .ico::after{animation:none}}
-.boot{transition:opacity .75s cubic-bezier(.4,0,.2,1)}
-.boot .boot-core{transition:transform .75s cubic-bezier(.4,0,.2,1),opacity .55s ease,filter .75s ease}
-.boot.out .boot-core{transform:scale(1.18);opacity:0;filter:blur(6px)}
 body.reveal #app{animation:appIn .7s cubic-bezier(.2,.8,.2,1) both}
-@keyframes appIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes appIn{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){body.reveal #app{animation:none}}
+/* ---------- Ouverture Pulse : logo qui vibre, halo qui décompte ---------- */
+.boot{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:radial-gradient(80% 60% at 50% 42%,#0f2a4f 0,#050c1c 60%,#02060f 100%);transition:opacity .6s ease}
+.boot.out{opacity:0;pointer-events:none}
+.boot-core{display:grid;justify-items:center;gap:20px;animation:bootFade .5s ease both}
+.boot-orb{position:relative;width:132px;height:132px;border:0;padding:0;background:none;border-radius:50%;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.boot-mark{position:absolute;inset:18px;border-radius:50%;overflow:hidden;box-shadow:0 0 44px rgba(56,217,245,.5);animation:bootBeat 1.4s ease-in-out infinite}
+.boot-mark img{width:100%;height:100%;object-fit:cover;display:block}
+.boot-ring{position:absolute;inset:18px;border-radius:50%;border:2px solid rgba(127,233,255,.7);opacity:0;animation:bootRing 1.4s ease-out infinite}
+.boot-ring.r2{animation-delay:.7s}
+.boot-halo{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.boot-halo circle{fill:none;stroke-width:2.5}
+.boot-halo .h-bg{stroke:rgba(127,233,255,.14)}
+.boot-halo .h-fg{stroke:#7fe9ff;stroke-linecap:round;stroke-dasharray:351.9;stroke-dashoffset:0;filter:drop-shadow(0 0 4px rgba(127,233,255,.8))}
+.boot.run .boot-halo .h-fg{animation:bootHalo var(--d,20s) linear both}
+.boot-count{position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);min-width:30px;padding:3px 8px;border-radius:99px;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;color:#bff4ff;background:#06142a;border:1px solid rgba(127,233,255,.45)}
+.boot-name{font-weight:800;letter-spacing:6px;font-size:15px;color:#eafaff;margin-top:6px}
+.boot-name span{color:#7fe9ff}
+.boot-go{margin-top:8px;padding:13px 26px;border-radius:99px;border:1px solid rgba(127,233,255,.5);background:linear-gradient(180deg,rgba(127,233,255,.16),rgba(127,233,255,.06));color:#e9fbff;font:inherit;font-size:14px;font-weight:750;letter-spacing:.3px;cursor:pointer;opacity:0;animation:bootFade .6s .9s ease both;box-shadow:0 0 24px -6px rgba(56,217,245,.6)}
+.boot-go:active,.boot-orb:active .boot-mark{transform:scale(.97)}
+@keyframes bootFade{from{opacity:0}to{opacity:1}}
+@keyframes bootBeat{0%,100%{box-shadow:0 0 30px rgba(56,217,245,.4)}50%{box-shadow:0 0 54px rgba(56,217,245,.75)}}
+@keyframes bootRing{0%{opacity:.8;transform:scale(1)}100%{opacity:0;transform:scale(1.55)}}
+@keyframes bootHalo{from{stroke-dashoffset:0}to{stroke-dashoffset:351.9}}
+@media (prefers-reduced-motion:reduce){.boot-ring{display:none}.boot-mark,.boot-core,.boot-go{animation:none;opacity:1}}
+.seg.scope{display:flex;gap:4px;padding:4px;border-radius:12px;margin:0 0 12px;background:rgba(255,255,255,.05)}
+.seg.scope button{flex:1;padding:9px;border:0;border-radius:9px;font:inherit;font-weight:700;color:var(--muted);background:none;cursor:pointer}
+.seg.scope button.on{color:var(--on-acc);background:linear-gradient(100deg,#9ff3ff,var(--gold))}
+.team-row{margin-bottom:10px}.tr-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tr-head small{width:100%;color:var(--dim);font-size:12px}
+.tr-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.tr-nums span{text-align:center}.tr-nums b{display:block;font-size:18px}.tr-nums small{font-size:11px;color:var(--muted)}
+.tr-money{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:13px;color:var(--muted)}.tr-money b{color:var(--text)}
+.boot:not([data-on]){animation:bootGone .4s 12s forwards}
+@keyframes bootGone{to{opacity:0;visibility:hidden;pointer-events:none}}

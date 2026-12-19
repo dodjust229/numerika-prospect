@@ -281,6 +281,68 @@ async function sync(req, env, user) {
   return json(req, env, 200, { applied, rows, cursor, more });
 }
 
+/* ---------- Administration : comptes de l'équipe et scoring collectif (administrateur seulement) ---------- */
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const nameOf = d => { try { const v = JSON.parse(d || 'null'); return v && typeof v.value === 'string' ? v.value : ''; } catch (e) { return ''; } };
+async function adminUsers(req, env) {
+  const { results } = await env.DB.prepare(`SELECT u.id, u.email, u.role, u.created_at,
+      (SELECT data FROM records r WHERE r.user_id = u.id AND r.kind = 'm' AND r.id = 'userName' AND r.deleted = 0) AS nm,
+      (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS seen
+    FROM users u ORDER BY u.created_at`).all();
+  return json(req, env, 200, { users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null })) });
+}
+async function adminCreate(req, env) {
+  const b = await readBody(req);
+  const email = normEmail(b.email), password = String(b.password || ''), name = String(b.name || '').trim().slice(0, 60);
+  if (!validEmail(email)) return err(req, env, 400, 'email', 'Adresse e-mail invalide.');
+  if (!checkPasswordRules(password)) return err(req, env, 400, 'password', 'Le mot de passe doit faire au moins 8 caractères.');
+  if (await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return err(req, env, 409, 'exists', 'Ce compte existe déjà.');
+  const id = crypto.randomUUID(), { salt, hash } = await hashPassword(password), now = Date.now();
+  const stmts = [env.DB.prepare(`INSERT INTO users (id, email, pass_hash, salt, iterations, role, seq, created_at) VALUES (?, ?, ?, ?, ?, 'member', ?, ?)`)
+    .bind(id, email, hash, salt, PBKDF2_ITER, name ? 1 : 0, new Date().toISOString())];
+  if (name) stmts.push(env.DB.prepare(`INSERT INTO records (user_id, kind, id, data, u, deleted, seq) VALUES (?, 'm', 'userName', ?, ?, 0, 1)`).bind(id, JSON.stringify({ value: name }), now));
+  try { await env.DB.batch(stmts); } catch (e) { return err(req, env, 409, 'exists', 'Ce compte existe déjà.'); }
+  return json(req, env, 200, { user: { id, email, role: 'member', name } });
+}
+async function adminReset(req, env, admin) {
+  const b = await readBody(req), password = String(b.password || '');
+  const u = await env.DB.prepare('SELECT id, role FROM users WHERE id = ?').bind(String(b.id || '')).first();
+  if (!u || u.role === 'admin' || u.id === admin.id) return err(req, env, 404, 'not_found', 'Compte introuvable.');
+  if (!checkPasswordRules(password)) return err(req, env, 400, 'password', 'Le mot de passe doit faire au moins 8 caractères.');
+  const { salt, hash } = await hashPassword(password);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE users SET pass_hash = ?, salt = ?, iterations = ? WHERE id = ?').bind(hash, salt, PBKDF2_ITER, u.id),
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id)]);
+  return json(req, env, 200, { ok: true });
+}
+async function adminScoring(req, env, url) {
+  const from = url.searchParams.get('from') || '', to = url.searchParams.get('to') || '';
+  if (!DAY_RE.test(from) || !DAY_RE.test(to) || from > to) return err(req, env, 400, 'range', 'Période invalide.');
+  const { results: users } = await env.DB.prepare(`SELECT u.id, u.email, u.role, (SELECT data FROM records r WHERE r.user_id = u.id AND r.kind = 'm' AND r.id = 'userName' AND r.deleted = 0) AS nm FROM users u ORDER BY u.created_at`).all();
+  const rows = [];
+  for (const u of users) {
+    const { results: recs } = await env.DB.prepare("SELECT kind, data FROM records WHERE user_id = ? AND deleted = 0 AND kind IN ('c', 'p')").bind(u.id).all();
+    const r = { id: u.id, email: u.email, role: u.role, name: nameOf(u.nm), calls: 0, treated: 0, reached: 0, qual: 0, rdvev: 0, rdv: 0, clients: 0, noanswer: 0, ca: 0, paid: 0 };
+    const sets = { treated: new Set(), reached: new Set(), qual: new Set(), rdvev: new Set(), rdv: new Set(), clients: new Set(), noanswer: new Set() };
+    for (const x of recs) {
+      let d; try { d = JSON.parse(x.data); } catch (e) { continue; } if (!d) continue;
+      if (x.kind === 'c') {
+        const day = String(d.at || '').slice(0, 10); if (day < from || day > to) continue;
+        const o = d.outcome === 'statut' ? ({ pasjoint: 'pasrepondu' }[d.status] || d.status) : d.outcome, pid = d.prospectId;
+        if (d.outcome !== 'note' && d.outcome !== 'statut') { r.calls++; sets.treated.add(pid); if (o !== 'pasrepondu' && o !== 'invalide') sets.reached.add(pid); }
+        if (o === 'qualifie') sets.qual.add(pid); if (o === 'rdvev') sets.rdvev.add(pid); if (o === 'rdv') sets.rdv.add(pid);
+        if (o === 'client' || o === 'paye') sets.clients.add(pid); if (o === 'pasrepondu') sets.noanswer.add(pid);
+      } else for (const sl of (Array.isArray(d.sales) ? d.sales : [])) {
+        const day = String(sl.at || '').slice(0, 10); if (day < from || day > to) continue;
+        r.ca += Math.max(0, Number(sl.amount) || 0); r.paid += Math.max(0, Math.min(Number(sl.paid) || 0, Number(sl.amount) || 0));
+      }
+    }
+    for (const k in sets) r[k] = sets[k].size;
+    rows.push(r);
+  }
+  return json(req, env, 200, { from, to, rows });
+}
+
 async function status(req, env, user) {
   const r = await env.DB.prepare("SELECT SUM(kind = 'p' AND deleted = 0) AS prospects, SUM(kind = 'c' AND deleted = 0) AS calls FROM records WHERE user_id = ?").bind(user.id).first();
   return json(req, env, 200, { user: pub(user), prospects: r.prospects || 0, calls: r.calls || 0, mail: mailOn(env) });
@@ -311,6 +373,14 @@ export default {
       const user = await auth(req, env);
       if (!user) return err(req, env, 401, 'unauthorized', 'Session expirée. Reconnecte-toi.');
       if (p === '/api/me' && req.method === 'GET') return await status(req, env, user);
+      if (p.startsWith('/api/admin/')) {
+        if (user.role !== 'admin') return err(req, env, 403, 'forbidden', "Réservé à l'administrateur.");
+        if (p === '/api/admin/users' && req.method === 'GET') return await adminUsers(req, env);
+        if (post && p === '/api/admin/users') return await adminCreate(req, env);
+        if (post && p === '/api/admin/users/password') return await adminReset(req, env, user);
+        if (p === '/api/admin/scoring' && req.method === 'GET') return await adminScoring(req, env, url);
+        return err(req, env, 404, 'not_found', 'Introuvable.');
+      }
       if (post && p === '/api/sync') return await sync(req, env, user);
       if (post && p === '/api/password/change') return await changePassword(req, env, user);
       if (post && p === '/api/verify/send') {

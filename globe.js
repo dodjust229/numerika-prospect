@@ -308,7 +308,7 @@
     var k = Math.max(.8, Math.min(30, .55 / Math.sin(Math.min(rad, 1.4))));
     ctry = { name: countryName(f), t0: performance.now(), f: f }; dirty = true;
     mode = 'free'; if (full) { /* reste en plein écran */ }
-    var toMap = function () { if (window.NPMap && !NPMap.isOpen() && mode !== 'focus') NPMap.open({ lon: c[0], lat: c[1], zoom: mapZoom(k), bounds: b }); };
+    var toMap = function () { if (window.NPMap && !NPMap.isOpen() && mode !== 'focus') NPMap.open({ lon: c[0], lat: c[1], zoom: mapZoom(k), bounds: b, y: cur.y }); };
     if (cur.k > 3 && d3.geoDistance(c, proj.invert([W / 2, cur.y * H]) || c) > .3 && !reduce) go({ r: cur.r.slice(), k: 1.1, y: cur.y }, 500, function () { go(at(c[0], c[1], k, full ? .46 : cur.y), 1100, toMap); });
     else go(at(c[0], c[1], k, full ? .46 : cur.y), 1100, toMap);
     return true;
@@ -331,7 +331,7 @@
     var dt = Math.min(.25, (now - (lastDraw || now)) / 1000); lastDraw = now;
     if (tw) {
       var e = Math.min(1, (now - tw.t0) / tw.ms), s = e < .5 ? 4 * e * e * e : 1 - Math.pow(-2 * e + 2, 3) / 2;
-      cur = { r: [tw.a.r[0] + (tw.b.r[0] - tw.a.r[0]) * s, tw.a.r[1] + (tw.b.r[1] - tw.a.r[1]) * s], k: Math.exp(Math.log(tw.a.k) + (Math.log(tw.b.k) - Math.log(tw.a.k)) * s), y: tw.a.y + (tw.b.y - tw.a.y) * s };
+      cur = { r: [tw.a.r[0] + (tw.b.r[0] - tw.a.r[0]) * s, tw.a.r[1] + (tw.b.r[1] - tw.a.r[1]) * s], k: Math.exp(Math.log(tw.a.k) + (Math.log(tw.b.k) - Math.log(tw.a.k)) * s - tw.dip * Math.sin(Math.PI * s)), y: tw.a.y + (tw.b.y - tw.a.y) * s };
       dirty = true; if (e >= 1) { var nx = tw.next; tw = null; if (nx) nx(); }
     } else if (idle && mode === 'home' && !reduce) { cur.r[0] -= (screen === 'home' ? .7 : .35) * dt; dirty = true; }
     glow = glowT ? Math.max(0, 1 - (now - glowT) / 1800) : 0;
@@ -391,16 +391,16 @@
   }
   var raf = 0, paused = false; function kick() { if (!raf && !paused) raf = requestAnimationFrame(frame); }
   /* Au-delà d'un certain zoom, la carte détaillée prend le relais (s'il y a du réseau) */
-  var MAPK = 9;
+  var MAPK = 2.2; /* dès que le globe remplit l'écran, la carte prend le relais (globe MapLibre, même taille) */
   function mapZoom(k) { return Math.log(2 * Math.PI * k * M / 512) / Math.LN2; }
   function maybeMap() {
     if (cur.k < MAPK || !window.NPMap || NPMap.isOpen() || mode === 'intro') return;
-    if (NPMap.open({ lon: -cur.r[0], lat: -cur.r[1], zoom: mapZoom(cur.k) })) { drag = null; ptrs = {}; tw = null; }
+    if (NPMap.open({ lon: -cur.r[0], lat: -cur.r[1], zoom: mapZoom(cur.k), y: cur.y })) { drag = null; ptrs = {}; tw = null; }
   }
-  function go(b, ms, next) {
+  function go(b, ms, next, dip) {
     b = { r: [wrap(cur.r[0], b.r[0]), b.r[1]], k: b.k, y: b.y };
     if (reduce || !ms) { cur = b; dirty = true; tw = null; if (next) next(); kick(); return; }
-    tw = { a: { r: cur.r.slice(), k: cur.k, y: cur.y }, b: b, t0: performance.now(), ms: ms, next: next }; kick();
+    tw = { a: { r: cur.r.slice(), k: cur.k, y: cur.y }, b: b, t0: performance.now(), ms: ms, next: next, dip: dip || 0 }; kick();
   }
   function at(lon, lat, k, y) { return { r: [-lon, -lat], k: k, y: y }; }
   function hitBeacon(x, y) {
@@ -487,8 +487,7 @@
     fromMap: function (v) {
       paused = false; if (full) toggleFull(false);
       var k = Math.min(MAPK * .9, Math.max(.35, 512 * Math.pow(2, v.zoom) / (2 * Math.PI * M)));
-      tw = null; mode = 'free'; cur = { r: [-v.lon, -v.lat], k: k, y: cur.y }; dirty = true;
-      go({ r: cur.r.slice(), k: Math.max(1.2, k / 4), y: cur.y }, reduce ? 0 : 1100);
+      tw = null; mode = 'home'; cur = { r: [-v.lon, -v.lat], k: k, y: cur.y }; dirty = true; kick();
     },
     /* écran courant : home = veille qui tourne ; today/list/who = atténué ; stats/data = figé */
     screen: function (tab) {
@@ -505,11 +504,10 @@
       if (full) toggleFull(false);
       focusP = [z.lon, z.lat]; focusRoute = z.route || ''; mode = 'focus'; glowT = performance.now();
       document.body.classList.add('globe-front');
-      var k = z.k || (z.exact ? 70 : 45), far = d3.geoDistance(focusP, proj.invert([W / 2, cur.y * H]) || focusP);
-      if (reduce) go(at(z.lon, z.lat, k, .12), 0);
-      else if (cur.k < 4) go(at(z.lon, z.lat, Math.min(k, 1.5), .3), 650, function () { go(at(z.lon, z.lat, k, .12), 1050); });
-      else if (far > .15) go({ r: cur.r.slice(), k: .9, y: .3 }, 600, function () { go(at(z.lon, z.lat, 1.5, .3), 700, function () { go(at(z.lon, z.lat, k, .12), 1000); }); }); /* voyage d'un bout à l'autre de la planète */
-      else go(at(z.lon, z.lat, k, .12), 1200);
+      /* Un seul vol fluide : recule d'autant plus que le prospect est loin, puis descend sur lui (vue régionale, nette) */
+      var k = Math.min(z.k || 99, z.exact ? 7 : 5), far = d3.geoDistance(focusP, proj.invert([W / 2, cur.y * H]) || focusP);
+      var top = Math.max(cur.k, k), dip = far > .05 ? Math.max(0, Math.log(top / Math.max(.6, 1.6 - far))) : 0;
+      go(at(z.lon, z.lat, k, .12), reduce ? 0 : Math.round(1100 + Math.min(far, 2.5) * 420), null, dip);
     },
     pulse: function (lon, lat, color) { if (reduce || lon == null || lat == null) return; pulses.push({ b: [lon, lat], c: color || '#7fe9ff', t0: performance.now() }); if (pulses.length > 6) pulses.shift(); kick(); },
     celebrate: function () { if (reduce) return; halo = { t0: performance.now() }; glowT = performance.now(); kick(); },

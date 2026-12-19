@@ -464,6 +464,13 @@
   window.NPSync = {
     tracked, entry, start, schedule, card, privacy, bindSettings, homeLine, status, actions,
     get signedIn() { return !!st.session; },
+    get isAdmin() { return !!(st.session && st.session.user && st.session.user.role === 'admin'); },
+    admin: {
+      users: () => call('/api/admin/users', null, 'GET'),
+      create: (email, password, name) => call('/api/admin/users', { email, password, name }),
+      reset: (id, password) => call('/api/admin/users/password', { id, password }),
+      scoring: (from, to) => call('/api/admin/scoring?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), null, 'GET')
+    },
     get enabled() { return !!api(); },
     _state: st, syncNow
   };

@@ -81,7 +81,7 @@ window.NP_EN = {
   'lun': 'Mon', 'mar': 'Tue', 'mer': 'Wed', 'jeu': 'Thu', 'ven': 'Fri', 'sam': 'Sat', 'dim': 'Sun',
   // v16 : connexion obligatoire, animation d'ouverture
   'Créer un compte': 'Create an account', "Vos prospects restent protégés : rien ne s'affiche sans connexion.": 'Your prospects stay protected: nothing shows until you sign in.',
-  'Passer': 'Skip', 'ACCÉDER À MON ESPACE': 'OPEN MY WORKSPACE',
+  'Passer': 'Skip', 'Accéder à mon espace': 'Open my workspace', 'ACCÉDER À MON ESPACE': 'OPEN MY WORKSPACE',
   "Chaque appel est une nouvelle opportunité. Aujourd'hui, faisons avancer les choses.": 'Every call is a new opportunity. Today, let\'s move things forward.',
   'Le client de demain attend peut-être votre appel de ce matin.': "Tomorrow's client may be waiting for this morning's call.",
   'Un « non » vous rapproche du prochain « oui ». On décroche ?': 'Every "no" brings you closer to the next "yes". Ready to call?',
@@ -102,7 +102,7 @@ window.NP_EN = {
   // v16 étape 3 : scoring, catalogue, fiches clients
   'Scoring': 'Scoring', 'Prospects traités': 'Prospects handled', 'Appels réalisés': 'Calls made', 'Contacts établis': 'Contacts reached', 'Prospects qualifiés': 'Qualified prospects',
   'Ventes et commissions': 'Sales and commissions', "Chiffre d'affaires": 'Revenue', 'Ma commission (40 %)': 'My commission (40%)', 'Commission (40 %)': 'Commission (40%)',
-  'Part Numérika Market (60 %)': 'Numérika Market share (60%)', 'Numérika Market (60 %)': 'Numérika Market (60%)', 'Encaissé': 'Collected', 'Reste à encaisser': 'Still to collect', 'Total vendu': 'Total sold',
+  'Part Pulse Work (60 %)': 'Pulse Work share (60%)', 'Pulse Work (60 %)': 'Pulse Work (60%)', 'RDV éventuel': 'Possible meeting', 'RDV éventuels': 'Possible meetings', 'Fera signe, sans date': 'Will get back, no date', 'Prospect qualifié': 'Qualified prospect', 'A accepté un RDV': 'Accepted a meeting', 'Rendez-vous pris': 'Meeting booked', 'Sans rendez-vous': 'No meeting', 'Date du rendez-vous (facultatif)': 'Meeting date (optional)', 'Relances proposées': 'Suggested follow-ups', 'Retirer': 'Remove', 'Fusionner les doublons': 'Merge duplicates', 'Moi': 'Me', 'Équipe': 'Team', 'Par compte': 'By account', 'Commissions commerciaux': 'Sales commissions', 'Part Pulse Work': 'Pulse Work share', 'Ajouter un compte': 'Add an account', '＋ Ajouter un compte': '＋ Add an account', 'Nouveau compte': 'New account', 'Prénom': 'First name', 'Mot de passe provisoire': 'Temporary password', 'Créer le compte': 'Create account', 'Compte créé ✓': 'Account created ✓', 'Hors ligne': 'Offline', 'Aucune vente': 'No sales', 'Appels': 'Calls', 'Contacts': 'Contacts', 'Qualifiés': 'Qualified', 'RDV pris': 'Booked', 'Clients': 'Clients', 'Encaissé': 'Collected', 'Reste à encaisser': 'Still to collect', 'Total vendu': 'Total sold',
   'Fiche client': 'Client file', '🗂 Créer la fiche client': '🗂 Create client file', '✎ Fiche client': '✎ Client file', '＋ Vente': '＋ Sale', 'Ventes': 'Sales',
   'Prestations proposées': 'Services offered', 'Prestations souhaitées': 'Services wanted', 'Responsable': 'Contact person', "Secteur d'activité": 'Business sector', 'Adresse': 'Address',
   'État commercial': 'Sales stage', 'Opportunité': 'Opportunity', 'En négociation': 'Negotiating', 'Vente conclue': 'Deal closed', 'Perdue': 'Lost',
