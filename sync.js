@@ -98,7 +98,7 @@
           if (o.deleted || !v) return { kind: o.kind, id: o.id, u: o.u, deleted: true };
           return { kind: o.kind, id: o.id, u: o.u, data: o.kind === 'm' ? { value: v.value } : v };
         });
-        const r = await call('/api/sync', { since, changes, devId: devId() });
+        const r = await call('/api/sync', { since, changes, devId: devId(), owner: linked });
         // 2) Retirer de la file ce qui est parti (sauf si la fiche a encore changé entre-temps).
         if (out.length) await idb(['outbox'], 'readwrite', t => {
           const ob = t.objectStore('outbox');
@@ -114,6 +114,7 @@
       st.lastOk = Date.now(); try { localStorage.setItem('np-sync-ok', String(st.lastOk)); } catch (e) {}
       if (manual) toast('Synchronisé ✓');
     } catch (e) {
+      if (e.code === 'owner') { st.busy = false; await wipeLocal(st.pending > 0); await linkTo(false); return; }
       st.lastErr = e.code === 'net' ? 'Serveur injoignable, nouvel essai plus tard' : e.message;
       if (e.status === 401) { st.lastErr = 'Session expirée : reconnecte-toi'; }
       if (manual) toast(st.lastErr);
@@ -175,13 +176,31 @@
     }
   }
 
+  /* ---------- Chaque compte est étanche ---------- */
+  // Vide l'appareil (fiches, appels, réglages du compte). Si des modifications n'ont pas pu partir, une sauvegarde est téléchargée d'abord.
+  async function wipeLocal(backup) {
+    if (backup) { try { await exportBackup(); } catch (e) {} }
+    await idb(['prospects', 'calls', 'outbox', 'meta'], 'readwrite', t => { ['prospects', 'calls', 'outbox', 'meta'].forEach(s => t.objectStore(s).clear()); });
+    try { ['np-view', 'np-call'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    st.pending = 0; st.needsChoice = null;
+    await loadAll(); S.openId = null;
+  }
+  // À la connexion : les données d'un autre compte ne restent jamais sur l'appareil.
+  async function guardOwner() {
+    const linked = await metaGet('syncUser');
+    if (linked && linked !== st.session.user.id) await wipeLocal((await countPending()) > 0);
+  }
+
   /* ---------- Première connexion de cet appareil ---------- */
   async function firstLink() {
     const local = (await getAllOf('prospects')).length, calls = (await getAllOf('calls')).length;
-    let remote;
-    try { remote = await call('/api/me', null, 'GET'); } catch (e) { st.lastErr = e.message; refreshUi(); return; }
     const linked = await metaGet('syncUser');
     if (!local && !calls) { await linkTo(false); return; }
+    if (linked && linked !== st.session.user.id) { await wipeLocal((await countPending()) > 0); await linkTo(false); return; }
+    // Données d'avant les comptes : seul l'administrateur peut les verser sur son compte.
+    if (st.session.user.role !== 'admin') { await wipeLocal(true); await linkTo(false); return; }
+    let remote;
+    try { remote = await call('/api/me', null, 'GET'); } catch (e) { st.lastErr = e.message; refreshUi(); return; }
     st.needsChoice = { local, calls, remote, other: linked && linked !== st.session.user.id };
     showChoice();
   }
@@ -238,6 +257,7 @@
   }
   async function signedIn(r, msg) {
     saveSession({ token: r.token, user: r.user, expiresAt: r.expiresAt });
+    await guardOwner();
     closeIfOpen(); toast(msg); bindTriggers(); render(); await syncNow(true);
   }
 
@@ -249,7 +269,6 @@
     if (o && o.signupOpen && !m) mode = 'signup';
     const signup = mode === 'signup';
     openSheet(`<div class="sh-title">${signup ? 'Créer mon compte' : 'Me connecter'}</div>
-      <div class="sh-sub">${signup ? 'Le premier compte créé devient le compte administrateur.' : 'Le même compte sur ton téléphone, ton ordinateur et partout ailleurs.'}</div>
       ${o && o.signupOpen ? `<div class="chips" style="margin-top:12px"><button class="chip ${!signup ? 'on' : ''}" data-act="authlogin">Me connecter</button><button class="chip ${signup ? 'on' : ''}" data-act="authsignup">Créer mon compte</button></div>` : ''}
       <form id="authForm" autocomplete="on">
         <div class="field"><label for="aEmail">E-mail</label><input id="aEmail" type="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" required></div>
@@ -386,10 +405,17 @@
       saveSession(null); st.me = null; closeSheet(); render(); toast('Compte supprimé. Tes données restent sur cet appareil.');
     });
   }
+  // Déconnexion : tout est d'abord envoyé au serveur, puis l'appareil est vidé. Le compte se retrouve à la prochaine connexion.
   async function logout() {
-    if (!confirm('Te déconnecter ? Tes données restent sur cet appareil ; ce que tu modifies ensuite partira à ta prochaine connexion.')) return;
+    if (!confirm('Te déconnecter de cet appareil ?')) return;
+    for (let i = 0; i < 50 && st.busy; i++) await new Promise(r => setTimeout(r, 200));
+    if (await countPending()) await syncNow(false);
+    const left = await countPending();
+    if (left && !confirm(`${left} modification${left > 1 ? 's' : ''} pas encore envoyée${left > 1 ? 's' : ''}. Une sauvegarde sera téléchargée avant de vider l'appareil. Continuer ?`)) return;
     try { await call('/api/logout', {}); } catch (e) {}
-    saveSession(null); st.me = null; st.lastErr = ''; render(); toast('Déconnecté');
+    saveSession(null); st.me = null; st.lastErr = '';
+    await wipeLocal(left > 0);
+    closeIfOpen(); render(); toast('Déconnecté');
   }
   async function loadMe() {
     if (!st.session) return null;
@@ -401,7 +427,7 @@
   // État pour le point de couleur sur le bouton Réglages : off (pas connecté), ok, wait, warn.
   function status() { if (!st.session) return 'off'; if (st.lastErr || st.needsChoice) return 'warn'; if (st.busy || st.pending) return 'wait'; return 'ok'; }
   function statusText() {
-    if (!st.session) return 'Pas encore connecté · tes données restent sur cet appareil';
+    if (!st.session) return 'Pas connecté';
     return st.busy ? 'Synchronisation…' : st.needsChoice ? 'Première synchronisation à valider' : st.lastErr ? st.lastErr : st.pending ? `${st.pending} modification${st.pending > 1 ? 's' : ''} à envoyer` : `Synchronisé ${ago(st.lastOk)}`;
   }
   const homeLine = () => '';
@@ -409,8 +435,7 @@
   function card() {
     if (!api()) return '';
     if (!st.session) return `<h2>Compte</h2>
-      <div class="card set-card"><div class="note">Connecte-toi pour retrouver tes prospects, tes appels et tes rendez-vous sur ton téléphone, ton ordinateur et partout ailleurs. Tout continue de marcher sans internet.</div>
-      <button class="btn primary block" style="margin-top:12px" data-act="authopen">Me connecter ou créer mon compte</button></div>`;
+      <div class="card set-card"><button class="btn primary block" data-act="authopen">Me connecter ou créer mon compte</button></div>`;
     const me = st.me && st.me.user ? st.me.user : st.session.user, cls = status();
     return `<h2>Compte</h2>
       <div class="card set-card">
@@ -489,6 +514,10 @@
       users: () => call('/api/admin/users', null, 'GET'),
       create: (email, password, name) => call('/api/admin/users', { email, password: password || undefined, name }),
       invite: id => call('/api/admin/users/invite', { id }),
+      state: (id, disabled) => call('/api/admin/users/state', { id, disabled }),
+      logoutAll: id => call('/api/admin/users/logout', { id }),
+      rename: (id, name) => call('/api/admin/users/name', { id, name }),
+      data: id => call('/api/admin/users/data?id=' + encodeURIComponent(id), null, 'GET'),
       reset: (id, password) => call('/api/admin/users/password', { id, password }),
       scoring: (from, to) => call('/api/admin/scoring?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), null, 'GET')
     },

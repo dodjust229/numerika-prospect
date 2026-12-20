@@ -109,20 +109,17 @@ async function loadAll() {
   S.calls = await getAll('calls');
   const meta = await getAll('meta');
   const m = Object.fromEntries(meta.map(x => [x.key, x.value]));
-  if (m.domains) S.domains = m.domains;
+  S.domains = Array.isArray(m.domains) ? m.domains : [...DEFAULT_DOMAINS];
   S.seq = m.seq || S.prospects.reduce((a, p) => Math.max(a, p.num || 0), 0);
   S.lastBackup = m.lastBackup || null;
-  if (m.dailyGoal) S.dailyGoal = snapGoal(m.dailyGoal);
+  S.dailyGoal = m.dailyGoal ? snapGoal(m.dailyGoal) : 20;
   S.goalHist = m.goalHist || {};
   S.catalog = Array.isArray(m.catalog) ? m.catalog : null;
   S.waTpl = m.waTpl && typeof m.waTpl === 'object' ? m.waTpl : null;
   S.bossPhone = m.bossPhone || '';
   if (m.listFilters) LIST_KEYS.forEach(k => { if (m.listFilters[k] !== undefined) S[k] = m.listFilters[k]; });
-  // Prénom : un téléphone qui avait déjà des données (avant ce champ) est celui de Kevin ; un téléphone neuf reste sans prénom.
-  if (m.userName === undefined) {
-    S.userName = (S.prospects.length || S.calls.length || m.seq) ? 'Kevin' : '';
-    await saveMeta('userName', S.userName);
-  } else S.userName = m.userName;
+  // Le prénom vient du compte (reçu du serveur), jamais deviné par l'appareil.
+  S.userName = typeof m.userName === 'string' ? m.userName : '';
 }
 const saveMeta = (key, value) => put('meta', { key, value });
 async function saveDomains() { await saveMeta('domains', S.domains); }
@@ -527,7 +524,7 @@ const normW = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, 
 let CITY_IX = null, cityLoad = null;
 function loadCities() {
   if (window.NP_CITIES || cityLoad) return cityLoad || Promise.resolve();
-  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=26'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
+  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=27'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
   return cityLoad.then(() => { globePins(); });
 }
 function cityIndex() {
@@ -669,39 +666,43 @@ function sel(id, label, cur, opts) {
     ? `<option value="${esc(o[0])}" ${String(cur) === String(o[0]) ? 'selected' : ''}>${esc(o[1])}</option>`
     : `<optgroup label="${esc(o.group)}">${o.items.map(([v, l]) => `<option value="${esc(v)}" ${cur === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
 }
+const LIST_DEF = { listDomain: 'Tous', listStatus: 'tous', listCity: 'Toutes', listPrio: 'Toutes', listPeriod: 'tout', listQuery: '' };
+const listActive = () => ['listDomain', 'listStatus', 'listCity', 'listPrio', 'listPeriod'].filter(k => S[k] !== LIST_DEF[k]).length + (S.listSort !== 'num' ? 1 : 0);
 function viewList() {
+  const arr = filteredList(), nf = listActive();
+  return `<div class="list-bar"><div class="search"><span>🔎</span><input id="listQ" type="search" placeholder="Nom ou numéro" value="${esc(S.listQuery)}"></div>
+      <button class="filt-btn${nf ? ' on' : ''}" data-act="listfilt" aria-label="Filtrer">${NPPrefs.icon('filter')}${nf ? `<b>${nf}</b>` : ''}</button></div>
+    <div class="list">${arr.map((p, i) => prospectCard(p, '', i + 1)).join('') || '<div class="empty">Aucun prospect</div>'}</div>`;
+}
+// Un seul bouton : tous les filtres et le tri dans une feuille.
+function openListFilters() {
   const uniq = f => [...new Set(S.prospects.map(f))].sort((a, b) => a.localeCompare(b, 'fr'));
-  const doms = uniq(p => p.domain || 'Autre');
-  const cities = uniq(p => p.city || '—');
-  const prios = uniq(p => p.priority || '—');
-  const arr = filteredList();
-  const active = LIST_KEYS.some(k => k !== 'listSort' && S[k] !== { listDomain: 'Tous', listStatus: 'tous', listCity: 'Toutes', listPrio: 'Toutes', listPeriod: 'tout', listQuery: '' }[k]);
-  return `<div class="search"><span>🔎</span><input id="listQ" type="search" placeholder="Nom de l'entreprise ou numéro…" value="${esc(S.listQuery)}"></div>
-    <div class="filters">
-      ${sel('fDom', 'Domaine', S.listDomain, [['Tous', 'Tous'], ...doms.map(d => [d, d])])}
-      ${sel('fSt', 'Statut', S.listStatus, [['tous', 'Tous'], ['ouverts', 'En cours'],
+  const doms = uniq(p => p.domain || 'Autre'), cities = uniq(p => p.city || '—'), prios = uniq(p => p.priority || '—');
+  openSheet(`<div class="sh-title">Filtres</div><div class="filters filters-sheet">
+      ${sel('lfDom', 'Domaine', S.listDomain, [['Tous', 'Tous'], ...doms.map(d => [d, d])])}
+      ${sel('lfSt', 'Statut', S.listStatus, [['tous', 'Tous'], ['ouverts', 'En cours'],
         { group: 'Par couleur', items: Object.entries(GROUPS).map(([k, l]) => ['g:' + k, l]) },
         { group: 'Détail', items: Object.entries(STATUS).map(([k, v]) => [k, v.label]) }])}
-      ${sel('fCity', 'Ville', S.listCity, [['Toutes', 'Toutes'], ...cities.map(c => [c, c])])}
-      ${sel('fPrio', 'Priorité', S.listPrio, [['Toutes', 'Toutes'], ...prios.map(c => [c, c === '—' ? 'Sans' : c])])}
-      ${sel('fPer', 'Appelé', S.listPeriod, [['tout', 'Peu importe'], ['1', "Aujourd'hui"], ['7', '7 derniers jours'], ['30', '30 derniers jours'], ['jamais', 'Jamais appelé']])}
-      ${sel('listSort', 'Tri', S.listSort, [['num', 'N° de fiche'], ['recent', 'Dernier appel, récent'], ['old', 'Dernier appel, ancien'], ['next', 'Prochain rappel'], ['prio', 'Priorité'], ['name', 'Nom A→Z']])}
+      ${sel('lfCity', 'Ville', S.listCity, [['Toutes', 'Toutes'], ...cities.map(c => [c, c])])}
+      ${sel('lfPrio', 'Priorité', S.listPrio, [['Toutes', 'Toutes'], ...prios.map(c => [c, c === '—' ? 'Sans' : c])])}
+      ${sel('lfPer', 'Appelé', S.listPeriod, [['tout', 'Peu importe'], ['1', "Aujourd'hui"], ['7', '7 derniers jours'], ['30', '30 derniers jours'], ['jamais', 'Jamais appelé']])}
+      ${sel('lfSort', 'Tri', S.listSort, [['num', 'N° de fiche'], ['recent', 'Dernier appel, récent'], ['old', 'Dernier appel, ancien'], ['next', 'Prochain rappel'], ['prio', 'Priorité'], ['name', 'Nom A→Z']])}
     </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;margin:6px 2px 10px">
-      <span class="note">${arr.length} prospect${arr.length > 1 ? 's' : ''}</span>
-      ${active ? '<button class="chip sm" data-act="resetf">Effacer les filtres</button>' : ''}</div>
-    <div class="list">${arr.map((p, i) => prospectCard(p, '', i + 1)).join('') || '<div class="empty">Aucun prospect ne correspond.</div>'}</div>`;
+    <button class="btn primary block" id="lfGo" style="margin-top:14px">Voir les résultats · ${filteredList().length}</button>
+    <button class="btn ghost block" data-act="resetf">Effacer les filtres</button>`);
+  const map = { lfDom: 'listDomain', lfSt: 'listStatus', lfCity: 'listCity', lfPrio: 'listPrio', lfPer: 'listPeriod', lfSort: 'listSort' };
+  Object.entries(map).forEach(([id, k]) => { $('#' + id).onchange = e => { S[k] = e.target.value; saveFilters(); render(); $('#lfGo').textContent = 'Voir les résultats · ' + filteredList().length; }; });
+  $('#lfGo').onclick = () => closeSheet();
 }
 
 function viewWho() {
   return `<div class="card who-box">
-      <label for="whoQ">Tape ou colle le numéro qui t'appelle (même seulement les derniers chiffres)</label>
+      <label for="whoQ">Numéro qui t'appelle</label>
       <input id="whoQ" class="who-input" inputmode="tel" autocomplete="off" placeholder="97 88 81 67" value="${esc(S.whoQuery)}">
       <div class="row" style="margin-top:10px">
         <button class="btn" data-act="paste">📋 Coller</button>
         <button class="btn" data-act="clearwho">Effacer</button>
       </div>
-      <div class="hint">L'app ne peut pas lire ton journal d'appels : copie le numéro depuis ton téléphone, puis colle-le ici. Pour voir le nom directement à l'écran quand il sonne, ajoute tes prospects à tes contacts (onglet Données).</div>
     </div>
     <div id="whoRes">${whoResults()}</div>`;
 }
@@ -773,7 +774,7 @@ function viewStats() {
     ${S.statPeriod === 'custom' ? `<div class="grid2" style="margin-bottom:10px"><label class="fsel"><span>Du</span><input type="date" id="spFrom" value="${r.from}"></label><label class="fsel"><span>Au</span><input type="date" id="spTo" value="${r.to}"></label></div>` : ''}
     <div class="set-title"><h1>Scoring</h1></div>
     ${isAdmin() ? `<div class="seg scope"><button class="${S.statScope !== 'team' ? 'on' : ''}" data-act="scope" data-v="me">Moi</button><button class="${S.statScope === 'team' ? 'on' : ''}" data-act="scope" data-v="team">Équipe</button></div>` : ''}
-    ${isAdmin() && S.statScope === 'team' ? `<div id="teamScore"><div class="card"><div class="note">…</div></div></div>` : `<div class="card hero"><div class="sub">Mes résultats ${rangeLabel(r)} · touche un chiffre pour voir la liste</div>
+    ${isAdmin() && S.statScope === 'team' ? `<div id="teamScore"><div class="card"><div class="note">…</div></div></div>` : `<div class="card hero"><div class="sub">Mes résultats ${rangeLabel(r)}</div>
       <div class="kpis kpis4">${STAT_DEFS.map(([k, l]) => `<button class="kpi kbtn" data-stat="${k}"><b>${k === 'calls' ? st.calls : st.lists[k].length}</b><small>${l}</small></button>`).join('')}</div>
       </div>
     ${scoringMoney(r)}`}
@@ -781,7 +782,6 @@ function viewStats() {
       <button class="btn teal" data-act="report" data-days="1">Rapport du jour</button>
       <button class="btn teal" data-act="report" data-days="7">Rapport 7 jours</button>
     </div>
-    <div class="note" style="text-align:center;margin-top:6px">${S.bossPhone ? "S'ouvre dans WhatsApp vers ton responsable, tu relis avant d'envoyer." : "S'ouvre dans WhatsApp, tu choisis à qui l'envoyer. Ajoute le numéro du responsable dans Réglages › Mon profil."}</div>
     <h2>Appels des 7 derniers jours</h2>
     <div class="card chart"><div class="bars">
       ${perDay.map((n, i) => `<div class="bcol ${i === 6 ? 'now' : ''}"><span>${n}</span><i style="height:${Math.round(n / maxDay * 100)}px"></i>
@@ -837,7 +837,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v18.1</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v20</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -846,24 +846,20 @@ function viewData() {
     <div class="card sec-actions">
       <button class="btn block" data-act="import">Importer un fichier CSV ou JSON</button>
       <button class="btn block ghost" data-act="template">Télécharger le modèle CSV</button>
-      <div class="note">Quand je te prépare une nouvelle liste de prospects, je te l'envoie dans ce format : tu l'importes ici et chaque numéro reçoit son nom d'entreprise. Les doublons (même numéro) sont fusionnés, rien n'est écrasé.</div>
     </div>
     <h2>Afficher le nom quand ils appellent</h2>
     <div class="card">
-      <div class="note">Crée un fichier contacts (.vcf). Chaque numéro y porte le nom « Prospect - Entreprise (n°12) ». Une fois importé dans tes contacts, ton téléphone affiche ce nom quand le prospect te rappelle.</div>
       <div class="grid2" style="margin-top:12px">
         <div class="field" style="margin:0"><label>Domaine</label><select id="vcfDom"><option>Tous</option>${S.domains.filter(d => S.prospects.some(p => p.domain === d)).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
         <div class="field" style="margin:0"><label>Statut</label><select id="vcfSt"><option value="ouverts">En cours (hors perdus)</option><option value="tous">Tous</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></div>
       </div>
       <button class="btn teal block" style="margin-top:12px" data-act="vcf">Créer le fichier contacts</button>
-      <div class="pill-help">Ensuite : ouvre le fichier téléchargé (ou choisis « Contacts » si ton téléphone propose de partager), puis valide l'import. Sur Android : Contacts › Paramètres › Importer › Fichier .vcf.</div>
     </div>
     <h2>Sauvegarde</h2>
     <div class="card sec-actions">
-      <div class="note">${window.NPSync && NPSync.signedIn ? 'Tes données sont sur ce téléphone et copiées sur ton compte. Une sauvegarde de temps en temps reste une bonne précaution.' : "Tes données restent sur ce téléphone, rien n'est envoyé en ligne. Si tu vides les données de Chrome ou changes de téléphone, elles disparaissent : fais une sauvegarde de temps en temps."} Dernière sauvegarde : <b>${lb}</b>.</div>
+      <div class="note">Dernière sauvegarde : <b>${lb}</b></div>
       <button class="btn primary block" data-act="backup">Sauvegarde complète (.json)</button>
       <div class="grid2"><button class="btn" data-act="csvp">Prospects (.csv)</button><button class="btn" data-act="csvc">Journal d'appels (.csv)</button></div>
-      <div class="note">Pour restaurer une sauvegarde : « Importer un fichier » et choisis le .json.</div>
     </div>
     <h2>Domaines</h2>
     <div class="card"><div class="chips" style="flex-wrap:wrap">${S.domains.map(d => `<span class="chip sm">${esc(d)} · ${S.prospects.filter(p => p.domain === d).length}</span>`).join('')}</div>
@@ -871,7 +867,7 @@ function viewData() {
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v18.1 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v20 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -934,6 +930,10 @@ const actions = {
   teamadd() { openTeamAdd(); },
   teampass(t) { openTeamPass(t.dataset.id, t.dataset.email); },
   teaminvite(t) { teamInvite(t.dataset.id, t); },
+  teamopen(t) { openMember(t.dataset.id); },
+  teamout(t) { teamOut(t.dataset.id); },
+  teamstate(t) { teamState(t.dataset.id); },
+  teamname(t) { openTeamName(t.dataset.id); },
   waedit(t) { openWaEdit(t.dataset.id); },
   geo: () => useGeo(true),
   import: () => { const fi = $('#fileInput'); fi.value = ''; fi.click(); },
@@ -947,7 +947,8 @@ const actions = {
   csvc: exportCallsCsv,
   adddom() { openDomainSheet(); },
   wipe: wipeAll,
-  resetf() { LIST_KEYS.forEach(k => { if (k !== 'listSort') S[k] = { listDomain: 'Tous', listStatus: 'tous', listCity: 'Toutes', listPrio: 'Toutes', listPeriod: 'tout', listQuery: '' }[k]; }); saveFilters(); render(); },
+  resetf() { LIST_KEYS.forEach(k => { S[k] = k === 'listSort' ? 'num' : LIST_DEF[k]; }); saveFilters(); if (!$('#sheet').classList.contains('hidden')) closeSheet(); render(); },
+  listfilt() { openListFilters(); },
   profile() { S.tab = 'settings'; render(); window.scrollTo(0, 0); $('#profName').focus(); },
   settheme(t) { NPPrefs.setTheme(t.dataset.v); render(); },
   setlang(t) { if (t.dataset.v !== NPPrefs.lang()) NPPrefs.setLang(t.dataset.v); },
@@ -1552,7 +1553,7 @@ function clientCard(p) {
         <div><small>Pulse Work (60 %)</small><b>${money(tot.house)}</b></div>`}
         <div><small>Encaissé</small><b>${money(tot.paid)}</b></div>
         <div><small>Reste à encaisser</small><b class="${tot.due ? 'c-due' : ''}">${money(tot.due)}</b></div></div>`
-      : '<div class="note">Aucune vente enregistrée. Une opportunité peut rester ouverte sans vente.</div>'}
+      : '<div class="note">Aucune vente</div>'}
     <div class="grid2" style="margin-top:10px"><button class="btn" data-act="clientedit" data-id="${p.id}">✎ Fiche client</button><button class="btn primary" data-act="saleedit" data-id="${p.id}">＋ Vente</button></div>
   </div>`;
 }
@@ -1763,11 +1764,57 @@ async function loadTeam() {
   let d; try { d = await NPSync.admin.users(); } catch (e) { box.innerHTML = `<div class="note" style="padding:12px">${esc(e.code === 'net' ? 'Hors ligne' : e.message)}</div>`; return; }
   if (!$('#teamList')) return;
   teamMail = !!d.mail;
-  box.innerHTML = d.users.map(u => `<div class="set-row"><span><b>${esc(who(u))}${u.role === 'admin' ? ' · Admin' : ''}</b><small>${esc(u.email)}${u.lastSeen ? ' · vu ' + fmtWhen(localISO(new Date(u.lastSeen))) : (u.role === 'admin' ? '' : ' · jamais connecté')}</small></span>
-    ${u.role === 'admin' ? '' : `<span class="team-acts">${teamMail ? `<button class="chip sm" data-act="teaminvite" data-id="${esc(u.id)}">Inviter</button>` : ''}<button class="chip sm" data-act="teampass" data-id="${esc(u.id)}" data-email="${esc(u.email)}">Mot de passe</button></span>`}</div>`).join('');
+  teamUsers = d.users;
+  const sub = u => esc(u.email) + (u.disabled ? ' · désactivé' : u.lastSeen ? ' · vu ' + fmtWhen(localISO(new Date(u.lastSeen))) : (u.role === 'admin' ? '' : ' · jamais connecté'));
+  box.innerHTML = d.users.map(u => u.role === 'admin'
+    ? `<div class="set-row"><span><b>${esc(who(u))} · Admin</b><small>${sub(u)}</small></span></div>`
+    : `<button class="set-row${u.disabled ? ' off' : ''}" data-act="teamopen" data-id="${esc(u.id)}"><span><b>${esc(who(u))}</b><small>${sub(u)}</small></span><i class="chev">›</i></button>`).join('');
 }
 const genPass = () => { const a = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint32Array(12); crypto.getRandomValues(b); return [...b].map(x => a[x % a.length]).join(''); };
-let teamMail = false;
+let teamMail = false, teamUsers = [];
+// Fiche d'un commercial (administrateur) : ses chiffres, ses fiches en lecture seule, et la gestion du compte.
+async function openMember(id) {
+  const u = teamUsers.find(x => x.id === id); if (!u) return;
+  openSheet(`<div class="sh-title">${esc(who(u))}</div><div class="sh-sub">${esc(u.email)}${u.disabled ? ' · désactivé' : ''}</div><div id="mbBody"><div class="note" style="padding:12px 0">…</div></div>`);
+  let d; try { d = await NPSync.admin.data(id); } catch (e) { const b = $('#mbBody'); if (b) b.innerHTML = `<div class="note">${esc(e.code === 'net' ? 'Hors ligne' : e.message)}</div>`; return; }
+  const box = $('#mbBody'); if (!box) return;
+  const today = dayKey(new Date()), cs = d.calls.filter(c => c.outcome !== 'note' && c.outcome !== 'statut');
+  const n = st => d.prospects.filter(p => st.includes(p.status)).length;
+  const ps = [...d.prospects].sort((a, b) => (b.lastCallAt || b.updatedAt || '').localeCompare(a.lastCallAt || a.updatedAt || ''));
+  box.innerHTML = `<div class="mb-stats">
+      <div><b>${d.prospects.length}</b><small>fiches</small></div><div><b>${cs.filter(c => String(c.at).slice(0, 10) === today).length}</b><small>appels aujourd'hui</small></div>
+      <div><b>${n(['qualifie', 'rdvev', 'rdv'])}</b><small>RDV et qualifiés</small></div><div><b>${n(['client', 'paye'])}</b><small>clients</small></div></div>
+    <div class="list mb-list">${ps.slice(0, 60).map(p => `<div class="mb-row"><span><b>${esc(p.name || '—')}</b><small>${esc(p.domain || '')}${p.city ? ' · ' + esc(p.city) : ''}</small></span>${badge(p.status)}</div>`).join('') || '<div class="empty">Aucune fiche</div>'}</div>
+    ${ps.length > 60 ? `<div class="note" style="text-align:center">+ ${ps.length - 60}</div>` : ''}
+    <div class="mb-acts">
+      ${teamMail && !u.disabled ? `<button class="btn block" data-act="teaminvite" data-id="${esc(id)}">Envoyer une invitation</button>` : ''}
+      <button class="btn block" data-act="teamname" data-id="${esc(id)}">Prénom</button>
+      <button class="btn block" data-act="teampass" data-id="${esc(id)}" data-email="${esc(u.email)}">Mot de passe</button>
+      <button class="btn block" data-act="teamout" data-id="${esc(id)}">Déconnecter de tous ses appareils</button>
+      <button class="btn block ${u.disabled ? '' : 'danger'}" data-act="teamstate" data-id="${esc(id)}">${u.disabled ? 'Réactiver le compte' : 'Désactiver le compte'}</button>
+    </div>`;
+}
+async function teamOut(id) {
+  const u = teamUsers.find(x => x.id === id); if (!u || !confirm(`Déconnecter ${who(u)} de tous ses appareils ?`)) return;
+  try { await NPSync.admin.logoutAll(id); toast('Déconnecté partout ✓'); } catch (e) { toast(e.code === 'net' ? 'Hors ligne' : e.message); }
+}
+async function teamState(id) {
+  const u = teamUsers.find(x => x.id === id); if (!u) return;
+  const off = !u.disabled; if (off && !confirm(`Désactiver le compte de ${who(u)} ? Il est déconnecté partout et ne peut plus se connecter.`)) return;
+  try { await NPSync.admin.state(id, off); u.disabled = off; toast(off ? 'Compte désactivé' : 'Compte réactivé ✓'); openMember(id); } catch (e) { toast(e.code === 'net' ? 'Hors ligne' : e.message); }
+}
+function openTeamName(id) {
+  const u = teamUsers.find(x => x.id === id); if (!u) return;
+  openSheet(`<div class="sh-title">Prénom</div><div class="sh-sub">${esc(u.email)}</div>
+    <div class="field"><label for="tnName">Prénom</label><input id="tnName" value="${esc(u.name || '')}" autocomplete="off"></div>
+    <div class="err-line" id="tnErr"></div>
+    <button class="btn primary block" id="tnSave">Enregistrer</button>
+    <button class="btn ghost block" data-close>Annuler</button>`);
+  $('#tnSave').onclick = async () => {
+    try { const r = await NPSync.admin.rename(id, $('#tnName').value.trim()); u.name = r.name; toast('Prénom enregistré ✓'); openMember(id); }
+    catch (e) { $('#tnErr').textContent = e.code === 'net' ? 'Hors ligne' : e.message; }
+  };
+}
 function openTeamAdd() {
   const pw = genPass(), mail = teamMail || NPSync.mailOn;
   openSheet(`<div class="sh-title">Nouveau compte</div>

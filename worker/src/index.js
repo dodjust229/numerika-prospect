@@ -155,6 +155,7 @@ async function forgetDevices(env, userId, keepDevId) {
   await env.DB.prepare('DELETE FROM devices WHERE user_id = ? AND dev_hash IS NOT ?').bind(userId, keep).run();
 }
 async function newSession(env, userId, device, devId) {
+  if (await env.DB.prepare('SELECT disabled FROM users WHERE id = ?').bind(userId).first('disabled')) throw Object.assign(new Error('disabled'), { status: 403 });
   const token = randB64u(32);
   const now = Date.now(), exp = now + SESSION_DAYS * 864e5, th = await sha256(token);
   await env.DB.prepare('INSERT INTO sessions (token_hash, user_id, device, created_at, expires_at, last_seen, dev_hash) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -173,9 +174,9 @@ async function auth(req, env) {
   const m = /^Bearer\s+([A-Za-z0-9_-]{20,})$/.exec(req.headers.get('Authorization') || '');
   if (!m) return null;
   const th = await sha256(m[1]);
-  const row = await env.DB.prepare(`SELECT s.user_id, s.expires_at, s.last_seen, s.dev_hash, u.id, u.email, u.role, u.email_verified, u.two_step, u.pass_hash, u.salt, u.iterations
+  const row = await env.DB.prepare(`SELECT s.user_id, s.expires_at, s.last_seen, s.dev_hash, u.id, u.email, u.role, u.email_verified, u.two_step, u.disabled, u.pass_hash, u.salt, u.iterations
     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`).bind(th).first();
-  if (!row) return null;
+  if (!row || row.disabled) return null;
   const now = Date.now();
   if (row.expires_at < now) { await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(th).run(); return null; }
   // Session glissante : prolongée et « vue » au plus une fois par heure.
@@ -220,6 +221,7 @@ async function login(req, env) {
     return err(req, env, 401, 'bad_credentials', 'E-mail ou mot de passe incorrect.');
   }
   if (att) await env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(email).run();
+  if (u.disabled) return err(req, env, 403, 'disabled', ERRMSG.disabled);
   if (mailOn(env) && u.email_verified && u.two_step && !(await trusted(env, u.id, b.devId))) {
     let ticket = null;
     try { ticket = await newCode(env, u, 'login', b.device); }
@@ -294,6 +296,8 @@ async function changePassword(req, env, user) {
 
 async function sync(req, env, user) {
   const b = await readBody(req);
+  // L'appareil dit à quel compte appartiennent ses données : jamais d'envoi vers un autre compte.
+  if (b.owner != null && b.owner !== user.id) return err(req, env, 409, 'owner', 'Ces données appartiennent à un autre compte.');
   if (b.devId && !user.dev_hash) { try { await trustDevice(env, user.id, b.devId, user.tokenHash); } catch (e) { console.error('device', e.message); } }
   const changes = Array.isArray(b.changes) ? b.changes : [];
   if (changes.length > MAX_ROWS) return err(req, env, 413, 'too_many', 'Trop de changements en une fois.');
@@ -331,11 +335,11 @@ async function sync(req, env, user) {
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const nameOf = d => { try { const v = JSON.parse(d || 'null'); return v && typeof v.value === 'string' ? v.value : ''; } catch (e) { return ''; } };
 async function adminUsers(req, env) {
-  const { results } = await env.DB.prepare(`SELECT u.id, u.email, u.role, u.created_at,
+  const { results } = await env.DB.prepare(`SELECT u.id, u.email, u.role, u.created_at, u.disabled,
       (SELECT data FROM records r WHERE r.user_id = u.id AND r.kind = 'm' AND r.id = 'userName' AND r.deleted = 0) AS nm,
       (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS seen
     FROM users u ORDER BY u.created_at`).all();
-  return json(req, env, 200, { mail: mailOn(env), users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null })) });
+  return json(req, env, 200, { mail: mailOn(env), users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null, disabled: !!r.disabled })) });
 }
 async function adminCreate(req, env) {
   const b = await readBody(req);
@@ -380,6 +384,44 @@ async function adminReset(req, env, admin) {
     env.DB.prepare('DELETE FROM devices WHERE user_id = ?').bind(u.id)]);
   seenDev.clear();
   return json(req, env, 200, { ok: true });
+}
+async function memberOf(env, id) {
+  const u = await env.DB.prepare('SELECT id, email, role FROM users WHERE id = ?').bind(String(id || '')).first();
+  return u && u.role !== 'admin' ? u : null;
+}
+async function adminState(req, env) {
+  const b = await readBody(req), u = await memberOf(env, b.id);
+  if (!u) return err(req, env, 404, 'not_found', 'Compte introuvable.');
+  const st = [env.DB.prepare('UPDATE users SET disabled = ? WHERE id = ?').bind(b.disabled ? 1 : 0, u.id)];
+  if (b.disabled) st.push(env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id), env.DB.prepare('DELETE FROM devices WHERE user_id = ?').bind(u.id));
+  await env.DB.batch(st); seenDev.clear();
+  return json(req, env, 200, { ok: true, disabled: !!b.disabled });
+}
+async function adminLogout(req, env) {
+  const b = await readBody(req), u = await memberOf(env, b.id);
+  if (!u) return err(req, env, 404, 'not_found', 'Compte introuvable.');
+  await env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id), env.DB.prepare('DELETE FROM devices WHERE user_id = ?').bind(u.id)]);
+  seenDev.clear();
+  return json(req, env, 200, { ok: true });
+}
+async function adminName(req, env) {
+  const b = await readBody(req), u = await memberOf(env, b.id), name = String(b.name || '').trim().slice(0, 60);
+  if (!u) return err(req, env, 404, 'not_found', 'Compte introuvable.');
+  if (!name) return err(req, env, 400, 'name', 'Indique un prénom.');
+  await env.DB.batch([
+    env.DB.prepare('UPDATE users SET seq = seq + 1 WHERE id = ?').bind(u.id),
+    env.DB.prepare(`INSERT INTO records (user_id, kind, id, data, u, deleted, seq) VALUES (?1, 'm', 'userName', ?2, ?3, 0, (SELECT seq FROM users WHERE id = ?1))
+      ON CONFLICT(user_id, kind, id) DO UPDATE SET data = excluded.data, u = excluded.u, deleted = 0, seq = excluded.seq`).bind(u.id, JSON.stringify({ value: name }), Date.now())]);
+  return json(req, env, 200, { ok: true, name });
+}
+// Lecture seule : fiches et journal d'un commercial, pour l'administrateur.
+async function adminData(req, env, url) {
+  const u = await memberOf(env, url.searchParams.get('id'));
+  if (!u) return err(req, env, 404, 'not_found', 'Compte introuvable.');
+  const { results } = await env.DB.prepare("SELECT kind, data FROM records WHERE user_id = ? AND deleted = 0 AND kind IN ('p', 'c')").bind(u.id).all();
+  const prospects = [], calls = [];
+  for (const r of results) { let d; try { d = JSON.parse(r.data); } catch (e) { continue; } if (d) (r.kind === 'p' ? prospects : calls).push(d); }
+  return json(req, env, 200, { prospects, calls });
 }
 async function adminScoring(req, env, url) {
   const from = url.searchParams.get('from') || '', to = url.searchParams.get('to') || '';
@@ -445,6 +487,10 @@ export default {
         if (post && p === '/api/admin/users') return await adminCreate(req, env);
         if (post && p === '/api/admin/users/password') return await adminReset(req, env, user);
         if (post && p === '/api/admin/users/invite') return await adminInvite(req, env);
+        if (post && p === '/api/admin/users/state') return await adminState(req, env);
+        if (post && p === '/api/admin/users/logout') return await adminLogout(req, env);
+        if (post && p === '/api/admin/users/name') return await adminName(req, env);
+        if (p === '/api/admin/users/data' && req.method === 'GET') return await adminData(req, env, url);
         if (p === '/api/admin/scoring' && req.method === 'GET') return await adminScoring(req, env, url);
         return err(req, env, 404, 'not_found', 'Introuvable.');
       }
@@ -507,6 +553,7 @@ export default {
 };
 
 const ERRMSG = {
+  disabled: 'Ce compte est désactivé. Contacte ton administrateur.',
   wait: 'Un code vient d\u2019être envoyé. Attends une minute avant d\u2019en redemander un.',
   too_many_codes: 'Trop de codes demandés. Réessaie dans une heure.',
   code_expired: 'Ce code a expiré. Demande un nouveau code.',

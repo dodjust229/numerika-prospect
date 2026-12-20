@@ -200,3 +200,15 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Base : migrations-003.sql (table `devices`, colonne `sessions.dev_hash`), ajout pur. Point de restauration D1 (Time Travel) pris juste avant.
 - Tests : 26 + 8 vérifications serveur en local (envoi simulé), panne d'envoi simulée, 9 vérifications côté app (v19.js), anciennes suites toutes vertes.
 - Non testé : envoi réel par Brevo (pas de clé), réception et spams.
+
+## v20 (20/12/2026) : chaque compte est étanche, comme un réseau social
+- Cause du problème : à la déconnexion, l'appareil gardait les fiches ; le compte suivant se voyait proposer « envoyer sur mon compte », et un vieux réglage donnait le prénom « Kevin » à tout appareil qui avait des fiches.
+- Déconnexion : l'app envoie d'abord tout au serveur, puis vide l'appareil (fiches, appels, réglages du compte). Si une modification n'a pas pu partir, une sauvegarde est téléchargée avant.
+- Connexion : un appareil qui contient les données d'un autre compte est vidé avant d'afficher quoi que ce soit ; seules les données du compte connecté arrivent. Les données d'avant les comptes ne peuvent être versées que par l'administrateur (choix proposé), jamais par un commercial.
+- Serveur : chaque envoi porte le compte propriétaire des données ; un envoi au nom d'un autre compte est refusé (409 owner).
+- Prénom : vient du compte (donné par l'admin à la création, modifiable par l'admin), plus jamais deviné par l'appareil.
+- Même compte sur plusieurs appareils en même temps : normal, mêmes données. Deux comptes ne se voient jamais.
+- Admin (Réglages › Équipe › un commercial) : chiffres, fiches en lecture seule, prénom, mot de passe, invitation, déconnecter de tous ses appareils, désactiver / réactiver (migrations-004.sql : users.disabled).
+- Nettoyage D1 : les 32 fiches, 31 appels et 7 réglages de Kevin copiés dans le compte de test « je… » ont été supprimés (version poussée pour que l'appareil connecté les efface aussi). Compte de Kevin intact (32 / 31 / 7). Points Time Travel pris avant chaque opération.
+- Interface : liste = une recherche + un seul bouton de filtre (filtres et tri dans une feuille, pastille du nombre de filtres actifs) ; petites phrases d'aide retirées (Qui appelle, Stats, Données, connexion).
+- Tests : v20.js 34/34 (serveur local réel, 3 à 5 appareils simulés : déconnexion, changement de compte, multi-appareils, session perdue, hors ligne, désactivation), v19 9/9, anciennes suites vertes.
