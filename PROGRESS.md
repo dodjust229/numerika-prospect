@@ -235,3 +235,13 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Kevin a ajouté TOMTOM_API_KEY (en variable texte, pas encore en secret chiffré). /api/open renvoie trafficReady : une tuile de test TomTom (6/32/31) est demandée au plus toutes les 30 min, sans renvoyer ni écrire la clé. Vérifié en ligne : traffic true, trafficReady true.
 - Déploiement du Worker désormais par « contenu seul » (PUT …/scripts/numerika-prospect-api/content) : variables, secrets et liaisons restent tels quels.
 - À faire par Kevin : chiffrer la variable TOMTOM_API_KEY dans Cloudflare (bouton Chiffrer / Encrypt) pour qu'elle ne soit plus lisible dans le tableau de bord.
+
+## v23 (20 déc. 2026) · Sécurité revue (demande de Kevin)
+- Écran verrouillé comme une app du store : quand le verrouillage par empreinte est activé sur l'appareil, l'app s'ouvre verrouillée (empreinte au centre), et se reverrouille au retour selon « Verrouillage automatique » (Immédiatement, 1 min par défaut, 5 min, 30 min).
+- Empreinte vérifiée sur l'appareil avec la clé publique enregistrée (signature ES256/RS256, défi aléatoire, origine, rpId, présence + vérification de la personne) : marche hors ligne.
+- Mot de passe en secours : vérifié par le serveur (/api/unlock, sans nouvelle session, 10 erreurs = 15 min) ; hors ligne, par un PBKDF2 local (150 000 tours) gardé depuis la dernière connexion par mot de passe. Effacé à la déconnexion avec le reste.
+- Chaque personne choisit : l'admin ne peut plus imposer l'empreinte (route /api/admin/passkey retirée, plus de refus « passkey_required » à la connexion). La colonne users.pk_required reste en base, inutilisée.
+- Réglages > Confidentialité et sécurité : verrouillage, délai, connexion par empreinte, ouvrir sur un ordinateur, appareils connectés, code e-mail, mot de passe, déconnexion de tous les appareils, sauvegarde, suppression. Sous-textes explicatifs retirés.
+- Plus aucun « synchroniser » à l'écran : une ligne n'apparaît que s'il reste des modifications en attente ou une erreur.
+- Serveur déployé en « contenu seul » (variables gardées), signet D1 pris avant. Cache sw v30, ?v=30.
+- Tests : v23 22/22 (verrouillage), v21 18/18, v20 34/34, v19 9/9, v18 33/33, map 22/22, v17 22/22, gate/queue/biz/world/globe2d OK.

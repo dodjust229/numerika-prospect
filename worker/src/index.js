@@ -230,8 +230,6 @@ async function login(req, env) {
   }
   if (att) await env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(email).run();
   if (u.disabled) return err(req, env, 403, 'disabled', ERRMSG.disabled);
-  // Empreinte imposée par l'admin : le mot de passe seul ne suffit plus dès qu'une clé d'accès existe (le QR code depuis le téléphone reste possible).
-  if (u.pk_required && await env.DB.prepare('SELECT 1 FROM passkeys WHERE user_id = ?').bind(u.id).first()) return err(req, env, 403, 'passkey_required', ERRMSG.passkey_required);
   if (mailOn(env) && u.email_verified && u.two_step && !(await trusted(env, u.id, b.devId))) {
     let ticket = null;
     try { ticket = await newCode(env, u, 'login', b.device); }
@@ -349,7 +347,7 @@ async function adminUsers(req, env) {
       (SELECT data FROM records r WHERE r.user_id = u.id AND r.kind = 'm' AND r.id = 'userName' AND r.deleted = 0) AS nm,
       (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS seen
     FROM users u ORDER BY u.created_at`).all();
-  return json(req, env, 200, { mail: mailOn(env), users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null, disabled: !!r.disabled, pkRequired: !!r.pk_required, passkeys: r.pkn || 0 })) });
+  return json(req, env, 200, { mail: mailOn(env), users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null, disabled: !!r.disabled, passkeys: r.pkn || 0 })) });
 }
 async function adminCreate(req, env) {
   const b = await readBody(req);
@@ -464,7 +462,7 @@ async function adminScoring(req, env, url) {
 async function status(req, env, user) {
   const r = await env.DB.prepare("SELECT SUM(kind = 'p' AND deleted = 0) AS prospects, SUM(kind = 'c' AND deleted = 0) AS calls FROM records WHERE user_id = ?").bind(user.id).first();
   const pk = await env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user.id).first('n');
-  return json(req, env, 200, { user: pub(user), prospects: r.prospects || 0, calls: r.calls || 0, mail: mailOn(env), traffic: !!env.TOMTOM_API_KEY, passkeys: pk || 0, pkRequired: !!user.pk_required });
+  return json(req, env, 200, { user: pub(user), prospects: r.prospects || 0, calls: r.calls || 0, mail: mailOn(env), traffic: !!env.TOMTOM_API_KEY, passkeys: pk || 0 });
 }
 
 /* ---------- Clés d'accès (empreinte / visage, WebAuthn) et connexion du PC par QR code ---------- */
@@ -564,15 +562,26 @@ async function pkLoginFinish(req, env) {
   return json(req, env, 200, { user: pub(u), ...s });
 }
 async function pkList(req, env, user) {
-  const { results } = await env.DB.prepare('SELECT id, name, created_at, last_used FROM passkeys WHERE user_id = ? ORDER BY created_at').bind(user.id).all();
-  return json(req, env, 200, { passkeys: results.map(r => ({ id: r.id, name: r.name, createdAt: r.created_at, lastUsed: r.last_used || 0 })), required: !!user.pk_required });
+  // La clé publique n'est pas un secret : l'appareil s'en sert pour vérifier son déverrouillage par empreinte, même hors ligne.
+  const { results } = await env.DB.prepare('SELECT id, name, pubkey, alg, created_at, last_used FROM passkeys WHERE user_id = ? ORDER BY created_at').bind(user.id).all();
+  return json(req, env, 200, { passkeys: results.map(r => ({ id: r.id, name: r.name, publicKey: r.pubkey, alg: r.alg, createdAt: r.created_at, lastUsed: r.last_used || 0 })) });
+}
+// Déverrouillage de l'app par mot de passe (secours de l'empreinte) : vérifie sans créer de session ; 10 erreurs = 15 min d'attente.
+async function unlock(req, env, user) {
+  const b = await readBody(req), key = 'unlock:' + user.id;
+  const att = await env.DB.prepare('SELECT fails, locked_until FROM login_attempts WHERE email = ?').bind(key).first();
+  if (att && att.locked_until > Date.now()) return err(req, env, 429, 'locked', "Trop d'essais. Réessaie dans 15 minutes.");
+  if (!safeEqual(await pbkdf2(String(b.password || ''), user.salt, user.iterations), user.pass_hash)) {
+    const fails = (att ? att.fails : 0) + 1, locked = fails >= 10 ? Date.now() + 15 * 60e3 : 0;
+    await env.DB.prepare(`INSERT INTO login_attempts (email, fails, locked_until) VALUES (?, ?, ?)
+      ON CONFLICT(email) DO UPDATE SET fails = excluded.fails, locked_until = excluded.locked_until`).bind(key, locked ? 0 : fails, locked).run();
+    return err(req, env, 401, 'bad_password', 'Mot de passe incorrect.');
+  }
+  if (att) await env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(key).run();
+  return json(req, env, 200, { ok: true });
 }
 async function pkDelete(req, env, user) {
   const b = await readBody(req);
-  if (user.pk_required) {
-    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user.id).first('n');
-    if (n <= 1) return err(req, env, 400, 'pk_last', ERRMSG.pk_last);
-  }
   await env.DB.prepare('DELETE FROM passkeys WHERE id = ? AND user_id = ?').bind(String(b.id || ''), user.id).run();
   return json(req, env, 200, { ok: true });
 }
@@ -613,12 +622,6 @@ async function qrDecide(req, env, user) {
     .bind(b.approve ? 'approved' : 'refused', b.approve ? user.id : null, user.tokenHash.slice(0, 16), b.id, Date.now()).run();
   if (!r.meta.changes) return err(req, env, 400, 'qr_expired', ERRMSG.qr_expired);
   return json(req, env, 200, { ok: true });
-}
-async function adminPkRequire(req, env) {
-  const b = await readBody(req);
-  if (b.all) await env.DB.prepare("UPDATE users SET pk_required = ? WHERE role <> 'admin'").bind(b.required ? 1 : 0).run();
-  else { const u = await memberOf(env, b.id); if (!u) return err(req, env, 404, 'not_found', 'Compte introuvable.'); await env.DB.prepare('UPDATE users SET pk_required = ? WHERE id = ?').bind(b.required ? 1 : 0, u.id).run(); }
-  return json(req, env, 200, { ok: true, required: !!b.required });
 }
 
 /* ---------- Trafic réel (TomTom) : tuiles servies par le serveur, la clé ne quitte jamais Cloudflare ---------- */
@@ -698,6 +701,7 @@ export default {
       if (post && p === '/api/passkey/register/finish') return await pkRegFinish(req, env, user);
       if (p === '/api/passkeys' && req.method === 'GET') return await pkList(req, env, user);
       if (post && p === '/api/passkeys/delete') return await pkDelete(req, env, user);
+      if (post && p === '/api/unlock') return await unlock(req, env, user);
       if (p === '/api/qr/info' && req.method === 'GET') return await qrInfo(req, env, url);
       if (post && p === '/api/qr/decide') return await qrDecide(req, env, user);
       if (p.startsWith('/api/admin/')) {
@@ -709,7 +713,6 @@ export default {
         if (post && p === '/api/admin/users/state') return await adminState(req, env);
         if (post && p === '/api/admin/users/logout') return await adminLogout(req, env);
         if (post && p === '/api/admin/users/name') return await adminName(req, env);
-        if (post && p === '/api/admin/passkey') return await adminPkRequire(req, env);
         if (p === '/api/admin/users/data' && req.method === 'GET') return await adminData(req, env, url);
         if (p === '/api/admin/scoring' && req.method === 'GET') return await adminScoring(req, env, url);
         return err(req, env, 404, 'not_found', 'Introuvable.');

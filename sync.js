@@ -1,4 +1,4 @@
-/* Numérika Prospect · compte et synchronisation (lot 2).
+/* Pulse Work · compte, serveur et sécurité.
  * L'appareil garde tout dans IndexedDB (hors connexion d'abord). Chaque modification locale laisse une entrée
  * dans le magasin « outbox » ; quand internet est là, on envoie ces entrées et on reçoit celles des autres appareils.
  * Règle : la modification la plus récente gagne ; une suppression est douce (le serveur garde la donnée) ;
@@ -31,7 +31,7 @@
 
   /* ---------- Réseau ---------- */
   async function call(path, body, method = 'POST') {
-    const base = api(); if (!base) throw Object.assign(new Error('Synchronisation pas encore active'), { code: 'off' });
+    const base = api(); if (!base) throw Object.assign(new Error('Serveur pas encore actif'), { code: 'off' });
     const h = { 'Content-Type': 'application/json' };
     if (st.session && st.session.token) h.Authorization = 'Bearer ' + st.session.token;
     let res;
@@ -112,7 +112,6 @@
       }
       if (gotAny) { await afterPull(touched, gotMeta); }
       st.lastOk = Date.now(); try { localStorage.setItem('np-sync-ok', String(st.lastOk)); } catch (e) {}
-      if (manual) toast('Synchronisé ✓');
     } catch (e) {
       if (e.code === 'owner' && !st.ownerFix) {
         // Les données de l'appareil appartiennent à un autre compte : on recale le compte réel, on vide, on recharge (une seule fois).
@@ -186,7 +185,7 @@
   async function wipeLocal(backup) {
     if (backup) { try { await exportBackup(); } catch (e) {} }
     await idb(['prospects', 'calls', 'outbox', 'meta'], 'readwrite', t => { ['prospects', 'calls', 'outbox', 'meta'].forEach(s => t.objectStore(s).clear()); });
-    try { ['np-view', 'np-call'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    try { ['np-view', 'np-call', LK, LKP].forEach(k => localStorage.removeItem(k)); } catch (e) {}
     st.pending = 0; st.needsChoice = null;
     await loadAll(); S.openId = null;
   }
@@ -226,7 +225,7 @@
     const c = st.needsChoice; if (!c) return;
     const online = c.remote.prospects + c.remote.calls;
     const here = `<b>${c.local}</b> fiche${c.local > 1 ? 's' : ''} et <b>${c.calls}</b> appel${c.calls > 1 ? 's' : ''}`;
-    openSheet(`<div class="sh-title">Première synchronisation de cet appareil</div>
+    openSheet(`<div class="sh-title">Données de cet appareil</div>
       <div class="sh-sub">${esc(st.session.user.email)}</div>
       ${c.other ? '<div class="note" style="margin-top:10px">Cet appareil était relié à un autre compte.</div>' : ''}
       <div class="note" style="margin-top:12px">Cet appareil contient ${here}.${online ? ` Ton compte en ligne a déjà <b>${c.remote.prospects}</b> fiches et <b>${c.remote.calls}</b> appels.` : ' Ton compte en ligne est vide.'}</div>
@@ -264,12 +263,12 @@
     saveSession({ token: r.token, user: r.user, expiresAt: r.expiresAt });
     await guardOwner();
     closeIfOpen(); toast(msg); bindTriggers(); render(); await syncNow(true);
-    loadMe().then(pkForce);
+    loadMe();
   }
 
   let mode = 'login';
   async function openLogin(m) {
-    if (!api()) { toast('La synchronisation sera bientôt activée'); return; }
+    if (!api()) return;
     mode = m || mode;
     const o = await openInfo();
     if (o && o.signupOpen && !m) mode = 'signup';
@@ -291,7 +290,8 @@
       if (signup && password !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
       let r;
       try { r = await call(signup ? '/api/signup' : '/api/login', { email, password, device: device(), devId: devId() }); }
-      catch (e) { if (e.code === 'passkey_required') document.querySelectorAll('.alt-login .btn').forEach(b => b.classList.add('primary')); throw e; }
+      catch (e) { throw e; }
+      savePwVer(password);
       if (r.needCode) return askLoginCode(r, email);
       await signedIn(r, signup ? 'Compte créé ✓' : 'Connecté ✓');
       if (signup && r.verifyTicket) { if (st.needsChoice && st.needsChoice !== 'later') st.pendingVerify = [r.verifyTicket, email]; else askVerify(r.verifyTicket, email); }
@@ -384,7 +384,7 @@
       await signedIn(x, 'Connecté ✓');
     } catch (e) { const m = pkErr(e); if (m) { const el = document.getElementById('aErr'); if (el) el.textContent = m; else toast(m); } }
   }
-  async function pkAdd(forced) {
+  async function pkAdd(forLock) {
     if (!pkOk()) { toast('Cet appareil ne permet pas la connexion par empreinte'); return false; }
     try {
       const o = await call('/api/passkey/register/start', {});
@@ -398,23 +398,140 @@
       if (!r.getPublicKey || !r.getAuthenticatorData || !r.getPublicKey()) throw new Error('Cet appareil ne permet pas encore la connexion par empreinte.');
       await call('/api/passkey/register/finish', { id: o.id, rawId: b64e(c.rawId), clientDataJSON: b64e(r.clientDataJSON), authenticatorData: b64e(r.getAuthenticatorData()),
         publicKey: b64e(r.getPublicKey()), alg: r.getPublicKeyAlgorithm(), name: device() });
-      toast('Empreinte activée ✓'); st.me = null; await loadMe(); return true;
-    } catch (e) { const m = pkErr(e); if (m) toast(m); return false; }
+      if (!forLock) toast('Empreinte activée ✓');
+      st.me = null; await loadMe(); return { cred: b64e(c.rawId), spki: b64e(r.getPublicKey()), alg: r.getPublicKeyAlgorithm() };
+    } catch (e) { if (forLock && e && e.name === 'InvalidStateError') return 'exists'; const m = pkErr(e); if (m) toast(m); return false; }
   }
   async function pkSheet() {
     let d; try { d = await call('/api/passkeys', null, 'GET'); } catch (e) { toast(e.message); return; }
-    openSheet(`<div class="sh-title">Empreinte ou visage</div>
+    openSheet(`<div class="sh-title">Connexion par empreinte</div>
       <div class="dev-list">${d.passkeys.map(k => `<div class="dev-row">${IC('finger')}<div><b>${esc(k.name || 'Appareil')}</b><small>Ajoutée le ${new Date(k.createdAt).toLocaleDateString(NPPrefs.loc())}${k.lastUsed ? ' · utilisée ' + ago(k.lastUsed) : ''}</small></div>
         <button class="chip sm" data-act="pkdel" data-id="${esc(k.id)}">Retirer</button></div>`).join('') || '<div class="empty">Aucun appareil</div>'}</div>
       ${pkOk() ? '<button class="btn primary block" style="margin-top:12px" data-act="pkadd">Ajouter cet appareil</button>' : '<div class="note">Cet appareil ne permet pas la connexion par empreinte.</div>'}
       <button class="btn ghost block" data-close>Fermer</button>`);
   }
-  // Empreinte imposée par l'administrateur : demandée une fois connecté, tant qu'aucun appareil n'est enregistré.
-  function pkForce() {
-    const me = st.me; if (!me || !me.pkRequired || me.passkeys || !pkOk() || sheetOpen()) return;
-    openSheet(`<div class="sh-title">Ajoute ton empreinte</div><div class="sh-sub">Demandé par ton administrateur.</div>
-      <button class="btn primary block" style="margin-top:14px" data-act="pkforce">${IC('finger')}Activer l'empreinte</button>`);
+
+  /* ---------- Verrouillage par empreinte (choix de chaque personne, sur chaque appareil) ---------- */
+  // L'empreinte est vérifiée sur l'appareil avec la clé publique enregistrée ici : ça marche aussi hors ligne.
+  const LK = 'np-lock', LKP = 'np-lockpw';
+  const DELAYS = [[0, 'Immédiatement'], [60, 'Après 1 minute'], [300, 'Après 5 minutes'], [1800, 'Après 30 minutes']];
+  function lockCfg() { try { const c = JSON.parse(localStorage.getItem(LK) || 'null'); return c && c.cred && st.session && st.session.user && c.owner === st.session.user.id ? c : null; } catch (e) { return null; } }
+  const saveLock = c => { try { c ? localStorage.setItem(LK, JSON.stringify(c)) : localStorage.removeItem(LK); } catch (e) {} };
+  const sha = async b => new Uint8Array(await crypto.subtle.digest('SHA-256', b));
+  function derToRaw(d) {
+    let i = 2; if (d[1] & 0x80) i = 2 + (d[1] & 0x7f);
+    const part = () => { if (d[i++] !== 2) throw new Error('sig'); const n = d[i++]; let v = d.slice(i, i + n); i += n; while (v.length > 32 && v[0] === 0) v = v.slice(1); const o = new Uint8Array(32); o.set(v, 32 - v.length); return o; };
+    const r = part(), s2 = part(), out = new Uint8Array(64); out.set(r); out.set(s2, 32); return out;
   }
+  async function verifyAssert(c, chal, k) {
+    const r = c.response, cd = JSON.parse(new TextDecoder().decode(r.clientDataJSON));
+    if (cd.type !== 'webauthn.get' || cd.challenge !== b64e(chal) || cd.origin !== location.origin) return false;
+    const ad = new Uint8Array(r.authenticatorData), rp = await sha(new TextEncoder().encode(location.hostname));
+    for (let i = 0; i < 32; i++) if (ad[i] !== rp[i]) return false;
+    if ((ad[32] & 5) !== 5) return false; // présence + vérification de la personne (empreinte, visage ou code de l'appareil)
+    const h = await sha(r.clientDataJSON), data = new Uint8Array(ad.length + 32); data.set(ad); data.set(h, ad.length);
+    const sig = new Uint8Array(r.signature), spki = b64d(k.spki);
+    if (k.alg === -7) { const key = await crypto.subtle.importKey('spki', spki, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']); return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, derToRaw(sig), data); }
+    if (k.alg === -257) { const key = await crypto.subtle.importKey('spki', spki, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']); return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, sig, data); }
+    return false;
+  }
+  // Demande l'empreinte pour une des clés données ; renvoie la clé reconnue ou null.
+  async function bioCheck(keys) {
+    const chal = crypto.getRandomValues(new Uint8Array(32));
+    const c = await navigator.credentials.get({ publicKey: { challenge: chal, rpId: location.hostname, allowCredentials: keys.map(k => ({ type: 'public-key', id: b64d(k.cred) })), userVerification: 'required', timeout: 60000 } });
+    const k = c && keys.find(x => x.cred === b64e(c.rawId));
+    return k && await verifyAssert(c, chal, k) ? k : null;
+  }
+  async function lockOn() {
+    if (!pkOk() || !window.crypto || !crypto.subtle) { toast('Cet appareil ne permet pas l\'empreinte'); return false; }
+    let k = await pkAdd(true);
+    if (k === 'exists') { // cet appareil a déjà sa clé : on la reconnaît par une empreinte
+      try {
+        const d = await call('/api/passkeys', null, 'GET');
+        k = await bioCheck(d.passkeys.filter(x => x.publicKey).map(x => ({ cred: x.id, spki: x.publicKey, alg: x.alg })));
+        if (!k) { toast('Empreinte non reconnue'); return false; }
+      } catch (e) { const m = pkErr(e); if (m) toast(e.code === 'net' ? 'Hors ligne' : m); return false; }
+    }
+    if (!k) return false;
+    saveLock({ owner: st.session.user.id, cred: k.cred, spki: k.spki, alg: k.alg, delay: 60 });
+    toast('Verrouillage activé'); return true;
+  }
+  function lockOff() { saveLock(null); }
+  function lockDelaySheet() {
+    const c = lockCfg(); if (!c) return;
+    openSheet(`<div class="sh-title">Verrouillage automatique</div>
+      <div class="dev-list">${DELAYS.map(([d, t]) => `<button class="set-row${d === c.delay ? ' on' : ''}" data-act="lockset" data-d="${d}"><span><b>${t}</b></span>${d === c.delay ? '<i class="chev">✓</i>' : ''}</button>`).join('')}</div>
+      <button class="btn ghost block" data-close>Fermer</button>`);
+  }
+  // Mot de passe en secours : vérifié par le serveur ; hors ligne, par l'empreinte du mot de passe gardée sur l'appareil (PBKDF2).
+  async function pwHash(pw, salt) {
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+    return b64e(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64d(salt), iterations: 150000 }, k, 256));
+  }
+  async function savePwVer(pw) {
+    try { if (!pw || !st.session) return; const salt = b64e(crypto.getRandomValues(new Uint8Array(16))); localStorage.setItem(LKP, JSON.stringify({ owner: st.session.user.id, salt, hash: await pwHash(pw, salt) })); } catch (e) {}
+  }
+  async function checkPwVer(pw) {
+    try { const v = JSON.parse(localStorage.getItem(LKP) || 'null'); return !!(v && st.session && v.owner === st.session.user.id && await pwHash(pw, v.salt) === v.hash); } catch (e) { return false; }
+  }
+  let locked = false, lockBusy = false, hiddenAt = 0;
+  function lockEl() { let el = document.getElementById('applock'); if (!el) { el = document.createElement('div'); el.id = 'applock'; el.className = 'applock'; el.addEventListener('click', lockClick); el.addEventListener('submit', lockSubmit); document.body.appendChild(el); } return el; }
+  const escL = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); // l'écran verrouillé s'affiche avant app.js
+  function lockFace(pass) {
+    const el = lockEl(), u = st.session && st.session.user ? st.session.user.email : '';
+    el.innerHTML = `<div class="al-top"><div class="al-logo">${IC('lock')}</div><b>Pulse Work</b><small>${escL(u)}</small></div>
+      ${pass ? `<form class="al-form" id="alForm" autocomplete="on"><input type="email" autocomplete="username" value="${escL(u)}" hidden>
+        ${passField('alPass', 'Mot de passe', 'current-password')}<div class="al-err" id="alErr"></div>
+        <button class="btn primary block" type="submit" id="alGo">Déverrouiller</button></form>
+        <button class="al-alt" data-al="bio">${IC('finger')}Empreinte</button>
+        <button class="al-alt dim" data-al="out">Me déconnecter</button>`
+      : `<button class="al-finger" data-al="bio" aria-label="Empreinte">${IC('finger')}</button><div class="al-err" id="alErr"></div>
+        <button class="al-alt" data-al="pass">Utiliser le mot de passe</button>`}`;
+    if (pass) { bindEyes(); const i = document.getElementById('alPass'); if (i && !('ontouchstart' in window)) i.focus(); }
+  }
+  const lockErr = m => { const e = document.getElementById('alErr'); if (e) e.textContent = m || ''; };
+  function showLock() {
+    if (!lockCfg()) return;
+    if (!locked) { locked = true; lockFace(false); document.body.classList.add('app-locked'); const a = document.activeElement; if (a && a.blur) a.blur(); }
+    if (document.visibilityState === 'visible') setTimeout(lockBio, 300);
+  }
+  function hideLock() {
+    locked = false; hiddenAt = 0; document.body.classList.remove('app-locked');
+    const el = document.getElementById('applock'); if (el) { el.classList.add('out'); setTimeout(() => { if (!locked) el.remove(); }, 260); }
+  }
+  async function lockBio() {
+    const k = lockCfg(); if (!k) return hideLock();
+    if (!locked || lockBusy || !document.getElementById('applock') || document.getElementById('alForm')) return;
+    lockBusy = true; lockErr('');
+    try { if (await bioCheck([k])) hideLock(); else lockErr('Empreinte non reconnue'); }
+    catch (e) { const m = pkErr(e); if (m) lockErr(m); }
+    finally { lockBusy = false; }
+  }
+  async function lockSubmit(e) {
+    e.preventDefault(); const i = document.getElementById('alPass'), b = document.getElementById('alGo'); if (!i || !i.value) return;
+    b.disabled = true; lockErr('');
+    try {
+      try { await call('/api/unlock', { password: i.value }); savePwVer(i.value); hideLock(); }
+      catch (x) {
+        if (x.code === 'net' && await checkPwVer(i.value)) hideLock();
+        else if (!st.session) { hideLock(); render(); }
+        else lockErr(x.code === 'net' ? 'Hors ligne' : x.message);
+      }
+    } finally { b.disabled = false; }
+  }
+  function lockClick(e) {
+    const b = e.target.closest('[data-al]'); if (!b) return;
+    if (b.dataset.al === 'bio') { if (document.getElementById('alForm')) lockFace(false); lockBio(); }
+    else if (b.dataset.al === 'pass') lockFace(true);
+    else if (b.dataset.al === 'out') logout();
+  }
+  document.addEventListener('visibilitychange', () => {
+    const c = lockCfg(); if (!c) return;
+    if (document.visibilityState === 'hidden') { if (!locked) { hiddenAt = Date.now(); if (!c.delay) showLock(); } return; }
+    if (locked) { lockBio(); return; }
+    if (hiddenAt && Date.now() - hiddenAt >= c.delay * 1000) showLock();
+    hiddenAt = 0;
+  });
 
   /* ---------- Ouvrir le PC avec le téléphone (QR code) ---------- */
   let qrRun = 0;
@@ -497,7 +614,7 @@
       <button class="btn ghost block" data-close>Annuler</button>`);
     onSubmit(async () => {
       if ($('#aPass').value !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
-      await call('/api/password/change', { current: $('#aCur').value || undefined, password: $('#aPass').value });
+      await call('/api/password/change', { current: $('#aCur').value || undefined, password: $('#aPass').value }); savePwVer($('#aPass').value);
       closeSheet(); toast('Mot de passe changé ✓');
     });
   }
@@ -530,15 +647,20 @@
     });
   }
   // Déconnexion : tout est d'abord envoyé au serveur, puis l'appareil est vidé. Le compte se retrouve à la prochaine connexion.
-  async function logout() {
-    if (!confirm('Te déconnecter de cet appareil ?')) return;
+  async function logoutAll() {
+    if (!confirm('Te déconnecter de tous tes appareils, celui-ci compris ?')) return;
+    try { await call('/api/sessions/revoke', { others: true }); } catch (e) { toast(e.code === 'net' ? 'Hors ligne' : e.message); return; }
+    return logout(true);
+  }
+  async function logout(sure) {
+    if (sure !== true && !confirm('Te déconnecter de cet appareil ?')) return;
     for (let i = 0; i < 50 && st.busy; i++) await new Promise(r => setTimeout(r, 200));
     if (await countPending()) await syncNow(false);
     const left = await countPending();
     if (left && !confirm(`${left} modification${left > 1 ? 's' : ''} pas encore envoyée${left > 1 ? 's' : ''}. Une sauvegarde sera téléchargée avant de vider l'appareil. Continuer ?`)) return;
     try { await call('/api/logout', {}); } catch (e) {}
     saveSession(null); st.me = null; st.lastErr = '';
-    await wipeLocal(left > 0);
+    await wipeLocal(left > 0); hideLock();
     closeIfOpen(); render(); toast('Déconnecté');
   }
   async function loadMe() {
@@ -550,9 +672,10 @@
   function ago(t) { if (!t) return NPPrefs.L('jamais', 'never'); const m = Math.round((Date.now() - t) / 60000); return m < 1 ? NPPrefs.L("à l'instant", 'just now') : m < 60 ? NPPrefs.L(`il y a ${m} min`, `${m} min ago`) : m < 1440 ? NPPrefs.L(`il y a ${Math.round(m / 60)} h`, `${Math.round(m / 60)} h ago`) : new Date(t).toLocaleDateString(NPPrefs.loc()); }
   // État pour le point de couleur sur le bouton Réglages : off (pas connecté), ok, wait, warn.
   function status() { if (!st.session) return 'off'; if (st.lastErr || st.needsChoice) return 'warn'; if (st.busy || st.pending) return 'wait'; return 'ok'; }
+  // Rien à l'écran quand tout va bien ; une ligne seulement s'il reste quelque chose à régler.
   function statusText() {
-    if (!st.session) return 'Pas connecté';
-    return st.busy ? 'Synchronisation…' : st.needsChoice ? 'Première synchronisation à valider' : st.lastErr ? st.lastErr : st.pending ? `${st.pending} modification${st.pending > 1 ? 's' : ''} à envoyer` : `Synchronisé ${ago(st.lastOk)}`;
+    if (!st.session || st.busy) return '';
+    return st.needsChoice ? 'Données de cet appareil à valider' : st.lastErr ? st.lastErr : st.pending ? `${st.pending} modification${st.pending > 1 ? 's' : ''} en attente` : '';
   }
   const homeLine = () => '';
   const row = (ic, title, sub, act, cls = '') => `<button class="set-row ${cls}" data-act="${act}">${IC(ic)}<span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><i class="chev">›</i></button>`;
@@ -565,26 +688,32 @@
       <div class="card set-card">
         <div class="acct-head"><div class="avatar">${esc((st.session.user.email || '?')[0].toUpperCase())}</div><div><b>${esc(st.session.user.email)}</b>
           <small>${st.session.user.role === 'admin' ? 'Administrateur · ' : ''}${me.emailVerified ? 'adresse confirmée' : 'adresse pas encore confirmée'}</small></div></div>
-        <button class="sync-line ${cls}" data-act="syncnow"><i></i><span>${esc(statusText())}</span><small>Synchroniser</small></button>
-        ${me.emailVerified || !st.mailOn ? '' : row('mail', 'Confirmer mon adresse e-mail', 'Reçois un code à 6 chiffres', 'verifysend')}
-        ${row('lock', 'Changer le mot de passe', st.mailOn ? '' : 'Possible sans l\'ancien sur cet appareil connecté', 'changepass')}
-        ${row('logout', 'Me déconnecter de cet appareil', '', 'authlogout')}
+        ${statusText() ? `<button class="sync-line ${cls}" data-act="syncnow"><i></i><span>${esc(statusText())}</span><small>Réessayer</small></button>` : ''}
+        ${me.emailVerified || !st.mailOn ? '' : row('mail', 'Confirmer mon adresse e-mail', '', 'verifysend')}
+        ${row('logout', 'Me déconnecter', '', 'authlogout')}
       </div>`;
   }
   function privacy() {
     if (!api() || !st.session) return '';
-    const me = st.me && st.me.user ? st.me.user : {};
+    const me = st.me && st.me.user ? st.me.user : {}, lk = lockCfg(), n = st.me ? st.me.passkeys || 0 : 0;
+    const dl = lk ? (DELAYS.find(d => d[0] === lk.delay) || DELAYS[1])[1] : '';
     return `<h2>Confidentialité et sécurité</h2>
       <div class="card set-card">
-        ${row('finger', 'Empreinte ou visage', st.me ? (st.me.passkeys ? `${st.me.passkeys} appareil${st.me.passkeys > 1 ? 's' : ''}` : (st.me.pkRequired ? 'Demandée par ton administrateur' : 'Pas encore activée')) : '', 'pkopen')}
-        ${row('qr', 'Ouvrir sur un ordinateur', 'Scanner le QR code affiché', 'qrscan')}
-        ${row('devices', 'Appareils connectés', 'Voir et déconnecter un appareil', 'devices')}
-        ${st.mailOn && me.emailVerified ? `<label class="set-row toggle">${IC('shield')}<span><b>Code par e-mail sur un nouvel appareil</b><small>Connexion en deux étapes</small></span><input type="checkbox" id="twoStep" ${me.twoStep ? 'checked' : ''}></label>` : `<div class="set-row static">${IC('shield')}<span><b>Code par e-mail sur un nouvel appareil</b><small>Avec l'envoi d'e-mails</small></span></div>`}
-        ${row('download', 'Télécharger toutes mes données', 'Sauvegarde complète (.json)', 'backup')}
-        ${row('trash', 'Supprimer mon compte', 'Les données de cet appareil sont gardées', 'delaccount', 'danger')}
+        ${pkOk() ? `<label class="set-row toggle">${IC('finger')}<span><b>Verrouillage par empreinte</b></span><input type="checkbox" id="lockTog" ${lk ? 'checked' : ''}></label>
+        ${lk ? row('clock', 'Verrouillage automatique', dl, 'lockdelay') : ''}` : ''}
+        ${row('key', 'Connexion par empreinte', n ? `${n} appareil${n > 1 ? 's' : ''}` : '', 'pkopen')}
+        ${row('qr', 'Ouvrir sur un ordinateur', '', 'qrscan')}
+        ${row('devices', 'Appareils connectés', '', 'devices')}
+        ${st.mailOn && me.emailVerified ? `<label class="set-row toggle">${IC('shield')}<span><b>Code par e-mail sur un nouvel appareil</b></span><input type="checkbox" id="twoStep" ${me.twoStep ? 'checked' : ''}></label>` : ''}
+        ${row('lock', 'Changer le mot de passe', '', 'changepass')}
+        ${row('logout', 'Me déconnecter de tous les appareils', '', 'logoutall')}
+        ${row('download', 'Télécharger toutes mes données', '', 'backup')}
+        ${row('trash', 'Supprimer mon compte', '', 'delaccount', 'danger')}
       </div>`;
   }
   function bindSettings() {
+    const lt = document.getElementById('lockTog');
+    if (lt) lt.onchange = async () => { lt.disabled = true; try { if (lt.checked) { if (!(await lockOn())) lt.checked = false; } else lockOff(); } finally { lt.disabled = false; } refreshUi(); };
     const t = document.getElementById('twoStep');
     if (t) t.onchange = async () => { try { await call('/api/settings', { twoStep: t.checked }); if (st.me) st.me.user.twoStep = t.checked; toast(t.checked ? 'Connexion en deux étapes activée' : 'Connexion en deux étapes désactivée'); } catch (e) { t.checked = !t.checked; toast(e.message); } };
   }
@@ -608,7 +737,7 @@
   function start() {
     countPending().then(refreshUi);
     if (!st.session) { openInfo(); return; }
-    bindTriggers(); syncNow(false); loadMe().then(() => { refreshUi(); pkForce(); });
+    bindTriggers(); syncNow(false); loadMe().then(refreshUi);
   }
   const actions = {
     authopen: () => openLogin(),
@@ -617,9 +746,11 @@
     authforgot: forgot,
     pklogin: pkLogin,
     async pkadd() { if (await pkAdd()) pkSheet(); },
-    async pkforce() { if (await pkAdd(true)) closeSheet(); },
     pkopen: pkSheet,
-    async pkdel(t) { if (!confirm('Retirer cet appareil ?')) return; try { await call('/api/passkeys/delete', { id: t.dataset.id }); st.me = null; await loadMe(); pkSheet(); } catch (e) { toast(e.message); } },
+    async pkdel(t) { if (!confirm('Retirer cet appareil ?')) return; try { await call('/api/passkeys/delete', { id: t.dataset.id }); const lk = lockCfg(); if (lk && lk.cred === t.dataset.id) lockOff(); st.me = null; await loadMe(); pkSheet(); } catch (e) { toast(e.message); } },
+    lockdelay: lockDelaySheet,
+    lockset(t) { const c = lockCfg(); if (c) { c.delay = +t.dataset.d; saveLock(c); } closeSheet(); refreshUi(); },
+    logoutall: logoutAll,
     qrshow: qrShow, qrscan: qrScan, qrstop: qrStop,
     qryes(t) { qrDecide(t.dataset.id, true); }, qrno(t) { qrDecide(t.dataset.id, false); },
     authlogout: logout,
@@ -629,18 +760,20 @@
     async devout(t) { try { await call('/api/sessions/revoke', { id: t.dataset.id }); toast('Appareil déconnecté'); devicesSheet(); } catch (e) { toast(e.message); } },
     async devothers() { if (!confirm('Déconnecter tous tes autres appareils ? Il faudra t\'y reconnecter.')) return; try { await call('/api/sessions/revoke', { others: true }); toast('Autres appareils déconnectés'); devicesSheet(); } catch (e) { toast(e.message); } },
     delaccount: deleteAccount,
-    syncnow: () => st.session ? syncNow(true) : openLogin(),
+    syncnow: () => !st.session ? openLogin() : st.needsChoice ? showChoice() : syncNow(true),
     async syncsend() { await exportBackup(); await linkTo(true); },
     async syncreplace() {
       if (!confirm('Les fiches de cet appareil seront remplacées par celles du compte en ligne. La sauvegarde va être téléchargée d\'abord. Continuer ?')) return;
       await exportBackup(); await replaceLocal();
     },
-    synclater() { st.needsChoice = 'later'; closeSheet(); toast('Synchronisation en pause sur cet appareil'); }
+    synclater() { st.needsChoice = 'later'; closeSheet(); }
   };
 
+  if (lockCfg()) showLock(); // ouverture de l'app : verrouillée avant tout affichage
   window.NPSync = {
     tracked, entry, start, schedule, card, privacy, bindSettings, homeLine, status, actions,
     get signedIn() { return !!st.session; },
+    get locked() { return locked; },
     get isAdmin() { return !!(st.session && st.session.user && st.session.user.role === 'admin'); },
     admin: {
       users: () => call('/api/admin/users', null, 'GET'),
@@ -650,7 +783,6 @@
       logoutAll: id => call('/api/admin/users/logout', { id }),
       rename: (id, name) => call('/api/admin/users/name', { id, name }),
       data: id => call('/api/admin/users/data?id=' + encodeURIComponent(id), null, 'GET'),
-      pkRequire: (id, required) => call('/api/admin/passkey', id ? { id, required } : { all: true, required }),
       reset: (id, password) => call('/api/admin/users/password', { id, password }),
       scoring: (from, to) => call('/api/admin/scoring?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), null, 'GET')
     },
