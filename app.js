@@ -524,7 +524,7 @@ const normW = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, 
 let CITY_IX = null, cityLoad = null;
 function loadCities() {
   if (window.NP_CITIES || cityLoad) return cityLoad || Promise.resolve();
-  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=27'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
+  cityLoad = new Promise(res => { const sc = document.createElement('script'); sc.src = 'vendor/cities.js?v=28'; sc.onload = sc.onerror = () => { CITY_IX = null; res(); }; document.head.appendChild(sc); });
   return cityLoad.then(() => { globePins(); });
 }
 function cityIndex() {
@@ -837,7 +837,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v20</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v21</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -867,7 +867,7 @@ function viewData() {
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v20 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v21 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -931,6 +931,7 @@ const actions = {
   teampass(t) { openTeamPass(t.dataset.id, t.dataset.email); },
   teaminvite(t) { teamInvite(t.dataset.id, t); },
   teamopen(t) { openMember(t.dataset.id); },
+  teampk() { teamPkAll(); },
   teamout(t) { teamOut(t.dataset.id); },
   teamstate(t) { teamState(t.dataset.id); },
   teamname(t) { openTeamName(t.dataset.id); },
@@ -1757,7 +1758,8 @@ async function loadTeamScore() {
 }
 function teamCard() {
   return `<h2>Équipe</h2><div class="card set-card"><div id="teamList"><div class="note" style="padding:12px">…</div></div>
-    <button class="set-row" data-act="teamadd"><span><b>＋ Ajouter un compte</b></span></button></div>`;
+    <button class="set-row" data-act="teamadd"><span><b>＋ Ajouter un compte</b></span></button>
+    <button class="set-row" data-act="teampk" id="teamPkBtn"><span><b>Empreinte pour toute l'équipe</b><small id="teamPkSub"></small></span></button></div>`;
 }
 async function loadTeam() {
   const box = $('#teamList'); if (!box) return;
@@ -1765,6 +1767,8 @@ async function loadTeam() {
   if (!$('#teamList')) return;
   teamMail = !!d.mail;
   teamUsers = d.users;
+  const mem = d.users.filter(u => u.role !== 'admin'), pkSub = $('#teamPkSub');
+  if (pkSub) pkSub.textContent = !mem.length ? '' : mem.every(u => u.pkRequired) ? 'Obligatoire' : mem.some(u => u.pkRequired) ? 'Obligatoire pour certains' : 'Facultative';
   const sub = u => esc(u.email) + (u.disabled ? ' · désactivé' : u.lastSeen ? ' · vu ' + fmtWhen(localISO(new Date(u.lastSeen))) : (u.role === 'admin' ? '' : ' · jamais connecté'));
   box.innerHTML = d.users.map(u => u.role === 'admin'
     ? `<div class="set-row"><span><b>${esc(who(u))} · Admin</b><small>${sub(u)}</small></span></div>`
@@ -1790,9 +1794,18 @@ async function openMember(id) {
       ${teamMail && !u.disabled ? `<button class="btn block" data-act="teaminvite" data-id="${esc(id)}">Envoyer une invitation</button>` : ''}
       <button class="btn block" data-act="teamname" data-id="${esc(id)}">Prénom</button>
       <button class="btn block" data-act="teampass" data-id="${esc(id)}" data-email="${esc(u.email)}">Mot de passe</button>
+      <label class="set-row toggle mb-pk"><span><b>Empreinte obligatoire</b><small>${u.passkeys ? u.passkeys + ' appareil' + (u.passkeys > 1 ? 's' : '') : 'Aucun appareil'}</small></span><input type="checkbox" id="mbPk" ${u.pkRequired ? 'checked' : ''}></label>
       <button class="btn block" data-act="teamout" data-id="${esc(id)}">Déconnecter de tous ses appareils</button>
       <button class="btn block ${u.disabled ? '' : 'danger'}" data-act="teamstate" data-id="${esc(id)}">${u.disabled ? 'Réactiver le compte' : 'Désactiver le compte'}</button>
     </div>`;
+  const pk = $('#mbPk');
+  if (pk) pk.onchange = async () => { try { await NPSync.admin.pkRequire(id, pk.checked); u.pkRequired = pk.checked; toast(pk.checked ? 'Empreinte obligatoire' : 'Empreinte facultative'); } catch (e) { pk.checked = !pk.checked; toast(e.code === 'net' ? 'Hors ligne' : e.message); } };
+}
+async function teamPkAll() {
+  const members = teamUsers.filter(u => u.role !== 'admin'); if (!members.length) return;
+  const on = !members.every(u => u.pkRequired);
+  if (!confirm(on ? "Imposer l'empreinte à toute l'équipe ?" : "Rendre l'empreinte facultative pour toute l'équipe ?")) return;
+  try { await NPSync.admin.pkRequire(null, on); members.forEach(u => { u.pkRequired = on; }); toast(on ? 'Empreinte obligatoire pour l\'équipe' : 'Empreinte facultative'); loadTeam(); } catch (e) { toast(e.code === 'net' ? 'Hors ligne' : e.message); }
 }
 async function teamOut(id) {
   const u = teamUsers.find(x => x.id === id); if (!u || !confirm(`Déconnecter ${who(u)} de tous ses appareils ?`)) return;
@@ -1854,6 +1867,7 @@ function openTeamPass(id, email) {
 /* ---------- Démarrage ---------- */
 (async function init() {
   const inviteHash = /^#invite=/.test(location.hash) ? location.hash : ''; // lien d'invitation : lu une fois puis retiré de l'adresse
+  const qrHash = /^#qr=/.test(location.hash) ? location.href : ''; // QR code d'un ordinateur scanné avec l'appareil photo
   if (window.NPGlobe) { NPGlobe.onPin(selection => Array.isArray(selection) ? openGlobeGroup(selection) : openProspect(selection)); if (geoOn()) useGeo(false); }
   db = await openDB();
   await loadAll();
@@ -1871,7 +1885,7 @@ function openTeamPass(id, email) {
   const boot = $('#boot');
   let callBack = false; try { const c = JSON.parse(localStorage.getItem('np-call') || 'null'); callBack = !!(c && Date.now() - c.t < 2 * 36e5); } catch (e) {}
   if (isLocked()) { wasLocked = true; fadeBoot(boot); }
-  else if (callBack) fadeBoot(boot);
+  else if (callBack || qrHash) fadeBoot(boot);
   else if (boot) opening(boot, introDue() ? 'today' : null);
   try { localStorage.setItem('np-intro-day', dayKey(new Date())); } catch (e) {}
   if (!isLocked() && !introOn && recent && start === last.tab) {
@@ -1886,5 +1900,9 @@ function openTeamPass(id, email) {
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded && $('#sheet').classList.contains('hidden')) { reloaded = true; location.reload(); } });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); }); }).catch(() => {});
   }
-  if (window.NPSync) { NPSync.start(); if (inviteHash && isLocked()) NPSync.inviteFromUrl(inviteHash); }
+  if (window.NPSync) {
+    NPSync.start();
+    if (inviteHash && isLocked()) NPSync.inviteFromUrl(inviteHash);
+    const qid = qrHash && NPSync.qrIdOf(qrHash); if (qid) setTimeout(() => NPSync.qrConfirm(qid), 600);
+  }
 })();

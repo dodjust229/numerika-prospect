@@ -174,7 +174,7 @@ async function auth(req, env) {
   const m = /^Bearer\s+([A-Za-z0-9_-]{20,})$/.exec(req.headers.get('Authorization') || '');
   if (!m) return null;
   const th = await sha256(m[1]);
-  const row = await env.DB.prepare(`SELECT s.user_id, s.expires_at, s.last_seen, s.dev_hash, u.id, u.email, u.role, u.email_verified, u.two_step, u.disabled, u.pass_hash, u.salt, u.iterations
+  const row = await env.DB.prepare(`SELECT s.user_id, s.expires_at, s.last_seen, s.dev_hash, u.id, u.email, u.role, u.email_verified, u.two_step, u.disabled, u.pk_required, u.pass_hash, u.salt, u.iterations
     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`).bind(th).first();
   if (!row || row.disabled) return null;
   const now = Date.now();
@@ -222,6 +222,8 @@ async function login(req, env) {
   }
   if (att) await env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(email).run();
   if (u.disabled) return err(req, env, 403, 'disabled', ERRMSG.disabled);
+  // Empreinte imposée par l'admin : le mot de passe seul ne suffit plus dès qu'une clé d'accès existe (le QR code depuis le téléphone reste possible).
+  if (u.pk_required && await env.DB.prepare('SELECT 1 FROM passkeys WHERE user_id = ?').bind(u.id).first()) return err(req, env, 403, 'passkey_required', ERRMSG.passkey_required);
   if (mailOn(env) && u.email_verified && u.two_step && !(await trusted(env, u.id, b.devId))) {
     let ticket = null;
     try { ticket = await newCode(env, u, 'login', b.device); }
@@ -335,11 +337,11 @@ async function sync(req, env, user) {
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const nameOf = d => { try { const v = JSON.parse(d || 'null'); return v && typeof v.value === 'string' ? v.value : ''; } catch (e) { return ''; } };
 async function adminUsers(req, env) {
-  const { results } = await env.DB.prepare(`SELECT u.id, u.email, u.role, u.created_at, u.disabled,
+  const { results } = await env.DB.prepare(`SELECT u.id, u.email, u.role, u.created_at, u.disabled, u.pk_required, (SELECT COUNT(*) FROM passkeys k WHERE k.user_id = u.id) AS pkn,
       (SELECT data FROM records r WHERE r.user_id = u.id AND r.kind = 'm' AND r.id = 'userName' AND r.deleted = 0) AS nm,
       (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS seen
     FROM users u ORDER BY u.created_at`).all();
-  return json(req, env, 200, { mail: mailOn(env), users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null, disabled: !!r.disabled })) });
+  return json(req, env, 200, { mail: mailOn(env), users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null, disabled: !!r.disabled, pkRequired: !!r.pk_required, passkeys: r.pkn || 0 })) });
 }
 async function adminCreate(req, env) {
   const b = await readBody(req);
@@ -453,7 +455,162 @@ async function adminScoring(req, env, url) {
 
 async function status(req, env, user) {
   const r = await env.DB.prepare("SELECT SUM(kind = 'p' AND deleted = 0) AS prospects, SUM(kind = 'c' AND deleted = 0) AS calls FROM records WHERE user_id = ?").bind(user.id).first();
-  return json(req, env, 200, { user: pub(user), prospects: r.prospects || 0, calls: r.calls || 0, mail: mailOn(env) });
+  const pk = await env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user.id).first('n');
+  return json(req, env, 200, { user: pub(user), prospects: r.prospects || 0, calls: r.calls || 0, mail: mailOn(env), passkeys: pk || 0, pkRequired: !!user.pk_required });
+}
+
+/* ---------- Clés d'accès (empreinte / visage, WebAuthn) et connexion du PC par QR code ---------- */
+const fromB64u = s => { s = String(s || '').replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const b = atob(s); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+const okB64u = (s, max) => typeof s === 'string' && s.length > 0 && s.length <= max && /^[A-Za-z0-9_-]+$/.test(s);
+const sha256Raw = async bytes => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+const PK_MINUTES = 5;
+// L'origine de la page doit être l'app autorisée ; l'identifiant du site (rpId) est son nom d'hôte.
+function rpOf(env, origin) {
+  const allowed = String(env.ALLOWED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
+  if (!allowed.includes(origin)) return null;
+  try { return new URL(origin).hostname; } catch (e) { return null; }
+}
+async function newChallenge(env, userId, kind) {
+  const id = randB64u(16), challenge = randB64u(32), now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM challenges WHERE expires_at < ?').bind(now),
+    env.DB.prepare('INSERT INTO challenges (id, user_id, kind, challenge, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)').bind(id, userId, kind, challenge, now, now + PK_MINUTES * 60e3)]);
+  return { id, challenge };
+}
+async function takeChallenge(env, id, kind) {
+  if (!okB64u(id, 40)) throw Object.assign(new Error('pk_expired'), { status: 400 });
+  const row = await env.DB.prepare('SELECT * FROM challenges WHERE id = ? AND kind = ?').bind(id, kind).first();
+  await env.DB.prepare('DELETE FROM challenges WHERE id = ?').bind(id).run();
+  if (!row || row.expires_at < Date.now()) throw Object.assign(new Error('pk_expired'), { status: 400 });
+  return row;
+}
+// Vérifie clientDataJSON (type, défi, origine) et authenticatorData (site, présence et vérification de la personne).
+async function checkCeremony(env, row, type, b64cd, b64ad) {
+  if (!okB64u(b64cd, 4000) || !okB64u(b64ad, 4000)) throw Object.assign(new Error('pk_bad'), { status: 400 });
+  const cdBytes = fromB64u(b64cd), ad = fromB64u(b64ad);
+  let cd; try { cd = JSON.parse(new TextDecoder().decode(cdBytes)); } catch (e) { throw Object.assign(new Error('pk_bad'), { status: 400 }); }
+  if (cd.type !== type || cd.challenge !== row.challenge) throw Object.assign(new Error('pk_bad'), { status: 400 });
+  const rpId = rpOf(env, cd.origin);
+  if (!rpId || ad.length < 37) throw Object.assign(new Error('pk_bad'), { status: 400 });
+  if (!sameBytes(ad.slice(0, 32), await sha256Raw(enc.encode(rpId)))) throw Object.assign(new Error('pk_bad'), { status: 400 });
+  const flags = ad[32];
+  if (!(flags & 1) || !(flags & 4)) throw Object.assign(new Error('pk_bad'), { status: 400 }); // présence + empreinte/visage/code de l'appareil
+  const counter = ((ad[33] << 24) >>> 0) + (ad[34] << 16) + (ad[35] << 8) + ad[36];
+  return { cdBytes, ad, flags, counter };
+}
+// Signature ECDSA au format DER → format brut r||s attendu par WebCrypto.
+function derToRaw(der) {
+  let i = 2; if (der[1] & 0x80) i = 2 + (der[1] & 0x7f);
+  const part = () => { if (der[i++] !== 2) throw new Error('der'); const n = der[i++]; let v = der.slice(i, i + n); i += n; while (v.length > 32 && v[0] === 0) v = v.slice(1); const o = new Uint8Array(32); o.set(v, 32 - v.length); return o; };
+  const r = part(), s = part(), out = new Uint8Array(64); out.set(r); out.set(s, 32); return out;
+}
+async function pkRegStart(req, env, user) {
+  const { results } = await env.DB.prepare('SELECT id FROM passkeys WHERE user_id = ?').bind(user.id).all();
+  const c = await newChallenge(env, user.id, 'reg');
+  return json(req, env, 200, { id: c.id, challenge: c.challenge, userId: b64u(enc.encode(user.id)), email: user.email, exclude: results.map(r => r.id) });
+}
+async function pkRegFinish(req, env, user) {
+  const b = await readBody(req);
+  const row = await takeChallenge(env, b.id, 'reg');
+  if (row.user_id !== user.id) throw Object.assign(new Error('pk_expired'), { status: 400 });
+  const { ad, flags, counter } = await checkCeremony(env, row, 'webauthn.create', b.clientDataJSON, b.authenticatorData);
+  if (!(flags & 64) || ad.length < 55) throw Object.assign(new Error('pk_bad'), { status: 400 });
+  const idLen = (ad[53] << 8) + ad[54], credId = ad.slice(55, 55 + idLen);
+  if (!okB64u(b.rawId, 400) || !sameBytes(credId, fromB64u(b.rawId))) throw Object.assign(new Error('pk_bad'), { status: 400 });
+  const alg = Number(b.alg);
+  if (![-7, -257].includes(alg) || !okB64u(b.publicKey, 1200)) throw Object.assign(new Error('pk_unsupported'), { status: 400 });
+  try { await crypto.subtle.importKey('spki', fromB64u(b.publicKey), alg === -7 ? { name: 'ECDSA', namedCurve: 'P-256' } : { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']); }
+  catch (e) { throw Object.assign(new Error('pk_unsupported'), { status: 400 }); }
+  const name = String(b.name || '').slice(0, 60) || 'Appareil';
+  try { await env.DB.prepare('INSERT INTO passkeys (id, user_id, pubkey, alg, counter, name, created_at, last_used) VALUES (?, ?, ?, ?, ?, ?, ?, 0)').bind(b.rawId, user.id, b.publicKey, alg, counter, name, Date.now()).run(); }
+  catch (e) { return err(req, env, 409, 'pk_exists', 'Cet appareil est déjà enregistré.'); }
+  return json(req, env, 200, { ok: true });
+}
+async function pkLoginStart(req, env) {
+  const c = await newChallenge(env, null, 'auth');
+  return json(req, env, 200, { id: c.id, challenge: c.challenge });
+}
+async function pkLoginFinish(req, env) {
+  const b = await readBody(req);
+  const row = await takeChallenge(env, b.id, 'auth');
+  if (!okB64u(b.rawId, 400) || !okB64u(b.signature, 1200)) return err(req, env, 400, 'pk_bad', ERRMSG.pk_bad);
+  const pk = await env.DB.prepare('SELECT * FROM passkeys WHERE id = ?').bind(b.rawId).first();
+  if (!pk) return err(req, env, 401, 'pk_unknown', ERRMSG.pk_unknown);
+  const { cdBytes, ad, counter } = await checkCeremony(env, row, 'webauthn.get', b.clientDataJSON, b.authenticatorData);
+  const signed = new Uint8Array(ad.length + 32); signed.set(ad); signed.set(await sha256Raw(cdBytes), ad.length);
+  let ok = false;
+  try {
+    const es = pk.alg === -7;
+    const key = await crypto.subtle.importKey('spki', fromB64u(pk.pubkey), es ? { name: 'ECDSA', namedCurve: 'P-256' } : { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    const sig = es ? derToRaw(fromB64u(b.signature)) : fromB64u(b.signature);
+    ok = await crypto.subtle.verify(es ? { name: 'ECDSA', hash: 'SHA-256' } : 'RSASSA-PKCS1-v1_5', key, sig, signed);
+  } catch (e) { ok = false; }
+  if (!ok) return err(req, env, 401, 'pk_bad', ERRMSG.pk_bad);
+  if ((counter || pk.counter) && counter <= pk.counter) return err(req, env, 401, 'pk_bad', ERRMSG.pk_bad); // clé copiée
+  const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(pk.user_id).first();
+  if (!u) return err(req, env, 401, 'pk_unknown', ERRMSG.pk_unknown);
+  if (u.disabled) return err(req, env, 403, 'disabled', ERRMSG.disabled);
+  await env.DB.prepare('UPDATE passkeys SET counter = ?, last_used = ? WHERE id = ?').bind(counter, Date.now(), pk.id).run();
+  const s = await newSession(env, u.id, b.device, b.devId);
+  return json(req, env, 200, { user: pub(u), ...s });
+}
+async function pkList(req, env, user) {
+  const { results } = await env.DB.prepare('SELECT id, name, created_at, last_used FROM passkeys WHERE user_id = ? ORDER BY created_at').bind(user.id).all();
+  return json(req, env, 200, { passkeys: results.map(r => ({ id: r.id, name: r.name, createdAt: r.created_at, lastUsed: r.last_used || 0 })), required: !!user.pk_required });
+}
+async function pkDelete(req, env, user) {
+  const b = await readBody(req);
+  if (user.pk_required) {
+    const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user.id).first('n');
+    if (n <= 1) return err(req, env, 400, 'pk_last', ERRMSG.pk_last);
+  }
+  await env.DB.prepare('DELETE FROM passkeys WHERE id = ? AND user_id = ?').bind(String(b.id || ''), user.id).run();
+  return json(req, env, 200, { ok: true });
+}
+/* QR code : le PC demande une ouverture, le téléphone déjà connecté l'approuve, le PC récupère sa session une seule fois. */
+const QR_SECONDS = 120;
+async function qrStart(req, env) {
+  const b = await readBody(req), id = randB64u(12), secret = randB64u(24), now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM qr_logins WHERE expires_at < ?').bind(now),
+    env.DB.prepare("INSERT INTO qr_logins (id, secret_hash, status, user_id, device, created_at, expires_at) VALUES (?, ?, 'pending', NULL, ?, ?, ?)")
+      .bind(id, await sha256(secret), String(b.device || '').slice(0, 80), now, now + QR_SECONDS * 1e3)]);
+  return json(req, env, 200, { id, secret, expiresIn: QR_SECONDS });
+}
+async function qrPoll(req, env) {
+  const b = await readBody(req);
+  if (!okB64u(b.id, 40) || !okB64u(b.secret, 60)) return err(req, env, 400, 'qr_expired', ERRMSG.qr_expired);
+  const row = await env.DB.prepare('SELECT * FROM qr_logins WHERE id = ?').bind(b.id).first();
+  if (!row || row.expires_at < Date.now() || !safeEqual(await sha256(b.secret), row.secret_hash)) return err(req, env, 400, 'qr_expired', ERRMSG.qr_expired);
+  if (row.status === 'refused') { await env.DB.prepare('DELETE FROM qr_logins WHERE id = ?').bind(row.id).run(); return err(req, env, 403, 'qr_refused', ERRMSG.qr_refused); }
+  if (row.status !== 'approved') return json(req, env, 200, { status: 'pending' });
+  const del = await env.DB.prepare("DELETE FROM qr_logins WHERE id = ? AND status = 'approved'").bind(row.id).run();
+  if (!del.meta.changes) return err(req, env, 400, 'qr_expired', ERRMSG.qr_expired);
+  const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(row.user_id).first();
+  if (!u || u.disabled) return err(req, env, 403, 'disabled', ERRMSG.disabled);
+  const s = await newSession(env, u.id, b.device || row.device, b.devId);
+  return json(req, env, 200, { status: 'approved', user: pub(u), ...s });
+}
+async function qrInfo(req, env, url) {
+  const id = url.searchParams.get('id') || '';
+  const row = okB64u(id, 40) && await env.DB.prepare('SELECT device, status, expires_at FROM qr_logins WHERE id = ?').bind(id).first();
+  if (!row || row.expires_at < Date.now() || row.status !== 'pending') return err(req, env, 400, 'qr_expired', ERRMSG.qr_expired);
+  return json(req, env, 200, { device: row.device || '', expiresAt: row.expires_at });
+}
+async function qrDecide(req, env, user) {
+  const b = await readBody(req);
+  if (!okB64u(b.id, 40)) return err(req, env, 400, 'qr_expired', ERRMSG.qr_expired);
+  const r = await env.DB.prepare("UPDATE qr_logins SET status = ?, user_id = ?, approved_by = ? WHERE id = ? AND status = 'pending' AND expires_at > ?")
+    .bind(b.approve ? 'approved' : 'refused', b.approve ? user.id : null, user.tokenHash.slice(0, 16), b.id, Date.now()).run();
+  if (!r.meta.changes) return err(req, env, 400, 'qr_expired', ERRMSG.qr_expired);
+  return json(req, env, 200, { ok: true });
+}
+async function adminPkRequire(req, env) {
+  const b = await readBody(req);
+  if (b.all) await env.DB.prepare("UPDATE users SET pk_required = ? WHERE role <> 'admin'").bind(b.required ? 1 : 0).run();
+  else { const u = await memberOf(env, b.id); if (!u) return err(req, env, 404, 'not_found', 'Compte introuvable.'); await env.DB.prepare('UPDATE users SET pk_required = ? WHERE id = ?').bind(b.required ? 1 : 0, u.id).run(); }
+  return json(req, env, 200, { ok: true, required: !!b.required });
 }
 
 async function sessions(req, env, user) {
@@ -478,9 +635,19 @@ export default {
       if (post && p === '/api/login/code') return await loginCode(req, env);
       if (post && p === '/api/password/forgot') return await forgot(req, env);
       if (post && p === '/api/password/reset') return await resetPassword(req, env);
+      if (post && p === '/api/passkey/login/start') return await pkLoginStart(req, env);
+      if (post && p === '/api/passkey/login/finish') return await pkLoginFinish(req, env);
+      if (post && p === '/api/qr/start') return await qrStart(req, env);
+      if (post && p === '/api/qr/poll') return await qrPoll(req, env);
       const user = await auth(req, env);
       if (!user) return err(req, env, 401, 'unauthorized', 'Session expirée. Reconnecte-toi.');
       if (p === '/api/me' && req.method === 'GET') return await status(req, env, user);
+      if (post && p === '/api/passkey/register/start') return await pkRegStart(req, env, user);
+      if (post && p === '/api/passkey/register/finish') return await pkRegFinish(req, env, user);
+      if (p === '/api/passkeys' && req.method === 'GET') return await pkList(req, env, user);
+      if (post && p === '/api/passkeys/delete') return await pkDelete(req, env, user);
+      if (p === '/api/qr/info' && req.method === 'GET') return await qrInfo(req, env, url);
+      if (post && p === '/api/qr/decide') return await qrDecide(req, env, user);
       if (p.startsWith('/api/admin/')) {
         if (user.role !== 'admin') return err(req, env, 403, 'forbidden', "Réservé à l'administrateur.");
         if (p === '/api/admin/users' && req.method === 'GET') return await adminUsers(req, env);
@@ -490,6 +657,7 @@ export default {
         if (post && p === '/api/admin/users/state') return await adminState(req, env);
         if (post && p === '/api/admin/users/logout') return await adminLogout(req, env);
         if (post && p === '/api/admin/users/name') return await adminName(req, env);
+        if (post && p === '/api/admin/passkey') return await adminPkRequire(req, env);
         if (p === '/api/admin/users/data' && req.method === 'GET') return await adminData(req, env, url);
         if (p === '/api/admin/scoring' && req.method === 'GET') return await adminScoring(req, env, url);
         return err(req, env, 404, 'not_found', 'Introuvable.');
@@ -534,6 +702,7 @@ export default {
           env.DB.prepare('DELETE FROM codes WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM devices WHERE user_id = ?').bind(user.id),
+          env.DB.prepare('DELETE FROM passkeys WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(user.email),
           env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id)
         ]);
@@ -553,6 +722,14 @@ export default {
 };
 
 const ERRMSG = {
+  pk_expired: 'La demande a expiré. Réessaie.',
+  pk_bad: 'Empreinte non reconnue. Réessaie ou utilise ton mot de passe.',
+  pk_unknown: 'Cette clé n\u2019est liée à aucun compte. Connecte-toi avec ton mot de passe puis ajoute ton empreinte.',
+  pk_unsupported: 'Cet appareil ne permet pas encore la connexion par empreinte.',
+  pk_last: 'L\u2019empreinte est obligatoire sur ton compte : garde au moins un appareil.',
+  passkey_required: 'Ton compte se connecte avec ton empreinte, ou par QR code depuis ton téléphone.',
+  qr_expired: 'Ce QR code a expiré. Affiche-en un nouveau.',
+  qr_refused: 'Connexion refusée sur le téléphone.',
   disabled: 'Ce compte est désactivé. Contacte ton administrateur.',
   wait: 'Un code vient d\u2019être envoyé. Attends une minute avant d\u2019en redemander un.',
   too_many_codes: 'Trop de codes demandés. Réessaie dans une heure.',

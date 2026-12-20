@@ -63,9 +63,10 @@
       else if (t === 'fill' && /residential|landuse/.test(id)) { paint(id, 'fill-color', '#0b1b30'); paint(id, 'fill-opacity', .6); }
       else if (id === 'building') layout(id, 'visibility', 'none');
       else if (t === 'line' && id === 'waterway') paint(id, 'line-color', '#0b2d52');
-      else if (t === 'line' && /motorway/.test(id)) paint(id, 'line-color', /casing/.test(id) ? '#081428' : '#2f78ad');
-      else if (t === 'line' && /major/.test(id)) paint(id, 'line-color', /casing/.test(id) ? '#081428' : '#215784');
-      else if (t === 'line' && /minor|path|pier/.test(id)) paint(id, 'line-color', '#173a5e');
+      else if (t === 'line' && /motorway/.test(id)) paint(id, 'line-color', /casing/.test(id) ? '#081428' : '#5b9fd0');
+      else if (t === 'line' && /major/.test(id)) paint(id, 'line-color', /casing/.test(id) ? '#081428' : '#3f7eae');
+      else if (t === 'line' && /minor/.test(id)) paint(id, 'line-color', '#2a557d');
+      else if (t === 'line' && /path|pier/.test(id)) paint(id, 'line-color', '#1b3b5c');
       else if (t === 'line' && /rail/.test(id)) paint(id, 'line-color', '#1a3352');
       else if (t === 'line' && /boundary_country/.test(id)) paint(id, 'line-color', '#4c86b5');
       else if (t === 'line' && /boundary/.test(id)) paint(id, 'line-color', '#25476a');
@@ -76,15 +77,32 @@
         paint(id, 'text-color', /city_large|country/.test(id) ? '#e4f6ff' : /city|town/.test(id) ? '#bfe6fb' : /suburb|village|other/.test(id) ? '#8fc4e6' : /water/.test(id) ? '#4f86b3' : '#7fa6c6');
       }
     });
-    /* Relief en volume */
+    /* Relief réel : ombrage et terrain en volume (données d'altitude libres, sans clé) */
     try {
       map.addSource('dem', { type: 'raster-dem', tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: 'terrarium' });
-      map.addLayer({ id: 'np-relief', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': .55, 'hillshade-shadow-color': '#00040c', 'hillshade-highlight-color': '#3c79a8', 'hillshade-accent-color': '#0b2140', 'hillshade-illumination-direction': 315 } }, 'building');
+      map.addSource('dem-t', { type: 'raster-dem', tiles: [DEM], tileSize: 256, maxzoom: 14, encoding: 'terrarium' });
+      map.addLayer({ id: 'np-relief', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': .6, 'hillshade-shadow-color': '#00040c', 'hillshade-highlight-color': '#3c79a8', 'hillshade-accent-color': '#0b2140', 'hillshade-illumination-direction': 315 } }, 'building');
+      map.setTerrain({ source: 'dem-t', exaggeration: 1.4 });
     } catch (e) {}
-    /* Bâtiments en 3D au plus près */
+    /* Ville de nuit en 3D : bâtiments anthracite, hauteur réelle d'OpenStreetMap quand elle existe */
     try {
-      map.addLayer({ id: 'np-bati', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 15,
-        paint: { 'fill-extrusion-color': '#13304f', 'fill-extrusion-opacity': .85, 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0] } }, 'highway_name_other');
+      try { map.setLight({ anchor: 'map', color: '#d6e6ff', intensity: .42, position: [1.4, 205, 38] }); } catch (e) {}
+      var hgt = ['coalesce', ['get', 'render_height'], 6], base = ['coalesce', ['get', 'render_min_height'], 0];
+      map.addLayer({ id: 'np-bati', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+        paint: { 'fill-extrusion-color': ['interpolate', ['linear'], hgt, 0, '#1b2333', 15, '#232d40', 40, '#2c384e', 120, '#3a4862'],
+          'fill-extrusion-opacity': .96, 'fill-extrusion-vertical-gradient': true,
+          'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14, 0, 15.2, hgt], 'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 14, 0, 15.2, base] } }, 'highway_name_other');
+    } catch (e) {}
+    /* Vrais lieux d'OpenStreetMap : hôtels, écoles, banques, restaurants… (nom + petit repère) */
+    try {
+      var poiName = ['coalesce', ['get', en ? 'name:en' : 'name:fr'], ['get', 'name:latin'], ['get', 'name']];
+      var poiCol = ['match', ['get', 'class'], ['lodging'], '#b79cff', ['restaurant', 'fast_food', 'cafe', 'bar', 'beer', 'ice_cream'], '#f2b45a', ['shop', 'grocery', 'clothing_store', 'jewelry', 'bakery', 'alcohol_shop', 'hardware', 'furniture'], '#ef8fb5', ['school', 'college', 'library', 'kindergarten'], '#7fd3a8', ['hospital', 'pharmacy', 'dentist', 'doctors'], '#ff8b8b', ['bank', 'atm', 'post', 'town_hall', 'police'], '#7fc4ff', ['place_of_worship'], '#d9c48a', '#8fa9c4'];
+      var rankF = ['<=', ['coalesce', ['get', 'rank'], 99], ['step', ['zoom'], 6, 15, 14, 16, 30, 17, 99]];
+      map.addLayer({ id: 'np-poi-dot', type: 'circle', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 14, filter: ['all', ['has', 'name'], rankF],
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 2.2, 18, 4.5], 'circle-color': poiCol, 'circle-opacity': .9, 'circle-stroke-color': '#040b18', 'circle-stroke-width': 1 } });
+      map.addLayer({ id: 'np-poi-name', type: 'symbol', source: 'openmaptiles', 'source-layer': 'poi', minzoom: 15, filter: ['all', ['has', 'name'], rankF],
+        layout: { 'text-field': poiName, 'text-font': ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 15, 10.5, 18, 12.5], 'text-offset': [0, .9], 'text-anchor': 'top', 'text-max-width': 8, 'text-optional': true },
+        paint: { 'text-color': poiCol, 'text-halo-color': '#040b18', 'text-halo-width': 1.4 } });
     } catch (e) {}
     /* Les prospects : points lumineux et raccords d'une même niche */
     var d = data();
@@ -136,7 +154,7 @@
       maplibregl.setMaxParallelImageRequests && maplibregl.setMaxParallelImageRequests(12);
       map = new maplibregl.Map({
         container: box.querySelector('.npmap-c'), style: STYLE, center: [v.lon, v.lat], zoom: v.zoom, pitch: 0, bearing: 0,
-        attributionControl: false, maxPitch: 55, minZoom: .5, fadeDuration: 150, pixelRatio: Math.min(2, window.devicePixelRatio || 1),
+        attributionControl: false, maxPitch: 72, minZoom: .5, fadeDuration: 150, pixelRatio: Math.min(2, window.devicePixelRatio || 1),
         antialias: false, renderWorldCopies: false, dragRotate: true, pitchWithRotate: true
       });
       /* Même place que le globe à l'écran (il est souvent dans le haut de l'accueil), puis glisse au centre */
@@ -145,6 +163,8 @@
       /* Pays touché : la carte cadre tout le pays */
       if (v.bounds) { try { var bb = v.bounds, w = bb[0][0], e2 = bb[1][0]; if (e2 < w) e2 += 360; map.fitBounds([[w, Math.max(-84, bb[0][1])], [e2, Math.min(84, bb[1][1])]], { padding: 40, duration: 0, maxZoom: 9 }); } catch (e) {} }
       map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: ATTR }), 'bottom-left');
+      /* Boussole : un appui remet le nord en haut et la vue à plat */
+      try { map.addControl(new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true }), 'top-right'); } catch (e) {}
       map.on('error', function (e) { if (e && e.sourceId) return; if (state === 'loading') { clearTimeout(guard); fail(); } });
       map.on('style.load', function () { try { restyle(); } catch (e) {} });
       var shown = false;
@@ -158,7 +178,14 @@
         if (!pulseRaf) pulseRaf = requestAnimationFrame(pulse);
       }
       map.once('load', function () { map.once('idle', show); setTimeout(show, 2500); });
-      map.on('zoomend', function () { if (state === 'open' && map.getZoom() < closeZ) close(); });
+      /* En approchant d'une rue, la vue s'incline une fois pour montrer la ville en volume (comme Google Maps) */
+      var tilted = false;
+      map.on('zoomend', function () {
+        if (state !== 'open') return;
+        var z = map.getZoom();
+        if (z < closeZ) return close();
+        if (!tilted && !reduce && z >= 15 && map.getPitch() < 15) { tilted = true; map.easeTo({ pitch: 55, duration: 900 }); }
+      });
     }).catch(function () { clearTimeout(guard); fail(); });
     return true;
   }
@@ -170,7 +197,7 @@
     warm: warm,
     open: open, close: close,
     isOpen: function () { return state === 'open' || state === 'loading'; },
-    flyTo: function (lon, lat, zoom) { if (map && state === 'open') map.flyTo({ center: [lon, lat], zoom: zoom || 15, pitch: 45, duration: reduce ? 0 : 1600 }); },
+    flyTo: function (lon, lat, zoom) { if (map && state === 'open') map.flyTo({ center: [lon, lat], zoom: zoom || 16, pitch: 55, duration: reduce ? 0 : 1600 }); },
     refresh: function () { if (!map || state !== 'open') return; try { var d = data(); map.getSource('np').setData(d.pts); map.getSource('np-links').setData(d.lines); } catch (e) {} }
   };
 })();

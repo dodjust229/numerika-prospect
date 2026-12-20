@@ -25,7 +25,7 @@
      lancer de rayon exact sur un quad plein écran. Repli 2D sans WebGL. ---------- */
   var gl = null, qp = null, mp = null, U = {}, MU = {}, texOk = 0, mesh = null, hgtData = null, lt = 1, ltT = null;
   var SHADE = [
-    'uniform sampler2D tc,tr,tn,tcl;uniform float t,k,g,lt,co;uniform vec3 sun;',
+    'uniform sampler2D tc,tr,tn,tcl;uniform float t,k,g,lt,co,nt;uniform vec3 sun;',
     'const float PI=3.14159265;',
     'const vec3 cy=vec3(.32,.86,1.);',
     'vec3 shade(vec3 nG,vec3 E,vec3 N,vec2 st,float lat,float lon,float z,vec2 q,float px){',
@@ -36,7 +36,7 @@
     ' vec3 n=normalize(nG-(E*(hx-hw)/max(cos(lat),.25)+N*(hn-hs))*S);',
     ' float m4=(texture2D(tr,st+vec2(6.*d.x,0.)).r+texture2D(tr,st-vec2(6.*d.x,0.)).r+texture2D(tr,st+vec2(0.,6.*d.y)).r+texture2D(tr,st-vec2(0.,6.*d.y)).r)*.25;',
     ' float ao=clamp(1.-(m4-h)*3.2,.55,1.);',
-    ' vec3 Ld=sun;float sd=dot(nG,Ld);float day=smoothstep(-.10,.16,sd);',
+    ' vec3 Ld=sun;float sd=dot(nG,Ld);float day=smoothstep(-.10,.16,sd)*(1.-nt);',
     ' float dif=max(dot(n,Ld),0.);',
     ' float sea=1.-smoothstep(.0,.03,h);',
     ' col=pow(col,vec3(1.08))*vec3(.82,.97,1.08);float lum=dot(col,vec3(.3,.59,.11));',
@@ -44,12 +44,15 @@
     ' vec3 dc=col*(.10+dif*1.15)*ao;',
     ' vec3 hv=normalize(Ld+vec3(0.,0.,1.));dc+=sea*pow(max(dot(nG,hv),0.),60.)*vec3(.55,.85,1.)*.65;',
     ' dc+=(1.-sea)*smoothstep(.05,.6,h)*vec3(.16,.34,.36)*dif;',
-    ' float city=pow(clamp((texture2D(tn,st).r-.08)/.7,0.,1.),1.4);',
-    ' vec3 nc=col*.24*vec3(.46,.66,1.)*ao+(1.-sea)*vec3(.015,.035,.06)+city*vec3(1.,.74,.40)*1.6;',
+    ' float city=pow(clamp((texture2D(tn,st).r-.02)/.55,0.,1.),1.1);',
+    /* Nuit (thème sombre) façon Black Marble : terres bleu nuit, océans presque noirs, villes en or */
+    ' vec3 nc0=col*.24*vec3(.46,.66,1.)*ao+(1.-sea)*vec3(.015,.035,.06);',
+    ' vec3 nc1=(1.-sea)*(vec3(.035,.045,.12)+lum*vec3(.055,.065,.15))*ao+sea*vec3(.005,.01,.03);',
+    ' vec3 nc=mix(nc0,nc1,nt)+city*mix(vec3(1.,.74,.40)*1.6,vec3(1.,.84,.58)*2.9,nt);',
     ' col=mix(nc,dc,day);',
-    ' col+=vec3(1.,.45,.16)*exp(-pow(sd*14.,2.))*.06;',
+    ' col+=vec3(1.,.45,.16)*exp(-pow(sd*14.,2.))*.06*(1.-nt);',
     ' float cl=texture2D(tcl,vec2(fract(st.x+co),st.y)).r*(1.-smoothstep(2.5,10.,k));',
-    ' col=mix(col,vec3(.93,.97,1.)*(.05+day*.85),cl*.62);',
+    ' col=mix(col,vec3(.93,.97,1.)*(.05+day*.85),cl*.62*(1.-.75*nt));',
     ' float dg=57.2958*px/max(z,.18);float la=lat*57.2958,lo=lon*57.2958;',
     ' float gl1=abs(fract(la/15.+.5)-.5)*15.,gl2=abs(fract(lo/15.+.5)-.5)*15.*cos(lat);',
     ' float grid=max(1.-smoothstep(0.,dg*1.3,gl1),1.-smoothstep(0.,dg*1.3,gl2))*(1.-smoothstep(2.5,10.,k));',
@@ -109,8 +112,8 @@
     try { qp = compile(QVS, QFS); } catch (e) { if (window.console) console.warn('globe GL', e); gl = null; return; }
     try { mp = compile(MVS, MFS); } catch (e) { if (window.console) console.warn('globe relief', e); mp = null; }
     qbuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, qbuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    ['tc', 'tr', 'tn', 'tcl', 'c', 'R', 'l0', 'p0', 't', 'k', 'g', 'lt', 'md', 'co', 'sun'].forEach(function (n) { U[n] = gl.getUniformLocation(qp, n); });
-    if (mp) ['tc', 'tr', 'tn', 'tcl', 'c', 'vp', 'R', 'l0', 'p0', 't', 'k', 'g', 'lt', 'ex', 'Rf', 'co', 'sun'].forEach(function (n) { MU[n] = gl.getUniformLocation(mp, n); });
+    ['tc', 'tr', 'tn', 'tcl', 'c', 'R', 'l0', 'p0', 't', 'k', 'g', 'lt', 'md', 'co', 'sun', 'nt'].forEach(function (n) { U[n] = gl.getUniformLocation(qp, n); });
+    if (mp) ['tc', 'tr', 'tn', 'tcl', 'c', 'vp', 'R', 'l0', 'p0', 't', 'k', 'g', 'lt', 'ex', 'Rf', 'co', 'sun', 'nt'].forEach(function (n) { MU[n] = gl.getUniformLocation(mp, n); });
     gl.useProgram(qp); gl.uniform1i(U.tc, 0); gl.uniform1i(U.tr, 1); gl.uniform1i(U.tn, 2); gl.uniform1i(U.tcl, 3);
     if (mp) { gl.useProgram(mp); gl.uniform1i(MU.tc, 0); gl.uniform1i(MU.tr, 1); gl.uniform1i(MU.tn, 2); gl.uniform1i(MU.tcl, 3); }
     [['tex/earth-color.jpg', 0], ['tex/earth-relief.jpg', 1], ['tex/earth-night.jpg', 2], ['tex/clouds.jpg', 3]].forEach(function (s) {
@@ -167,12 +170,13 @@
     var t = proj.translate(), s = proj.scale(), r = proj.rotate(), cx = t[0] * GDPR, cyy = gc.height - t[1] * GDPR, R = s * GDPR, tt = (now / 1000) % 1000;
     if (ltT) { var e = Math.min(1, (now - ltT.t0) / ltT.ms); lt = ltT.a + (ltT.b - ltT.a) * (e * e * (3 - 2 * e)); if (e >= 1) ltT = null; }
     gl.viewport(0, 0, gc.width, gc.height); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    var nite = document.documentElement.classList.contains('theme-light') ? 0 : 1;
     var useMesh = mesh && mp && cur.k < 10, sv = sunVec(r), co = reduce ? 0 : (now / 1000 * 0.0009) % 1;
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(qp); gl.bindBuffer(gl.ARRAY_BUFFER, qbuf);
     var qa = gl.getAttribLocation(qp, 'a'); gl.enableVertexAttribArray(qa); gl.vertexAttribPointer(qa, 2, gl.FLOAT, false, 0, 0);
     gl.uniform2f(U.c, cx, cyy); gl.uniform1f(U.R, R); gl.uniform1f(U.l0, r[0] * Math.PI / 180); gl.uniform1f(U.p0, r[1] * Math.PI / 180);
-    gl.uniform1f(U.t, tt); gl.uniform1f(U.k, cur.k); gl.uniform1f(U.g, glow); gl.uniform1f(U.lt, lt); gl.uniform1f(U.md, useMesh ? 1 : 0); gl.uniform1f(U.co, co); gl.uniform3f(U.sun, sv[0], sv[1], sv[2]);
+    gl.uniform1f(U.t, tt); gl.uniform1f(U.k, cur.k); gl.uniform1f(U.g, glow); gl.uniform1f(U.lt, lt); gl.uniform1f(U.md, useMesh ? 1 : 0); gl.uniform1f(U.co, co); gl.uniform3f(U.sun, sv[0], sv[1], sv[2]); gl.uniform1f(U.nt, nite);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     if (!useMesh) return;
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
@@ -180,7 +184,7 @@
     var ma = gl.getAttribLocation(mp, 'a'); gl.enableVertexAttribArray(ma); gl.vertexAttribPointer(ma, 3, gl.FLOAT, false, 0, 0);
     gl.uniform2f(MU.c, cx, cyy); gl.uniform2f(MU.vp, gc.width, gc.height); gl.uniform1f(MU.R, R);
     gl.uniform1f(MU.l0, r[0] * Math.PI / 180); gl.uniform1f(MU.p0, r[1] * Math.PI / 180);
-    gl.uniform1f(MU.t, tt); gl.uniform1f(MU.k, cur.k); gl.uniform1f(MU.g, glow); gl.uniform1f(MU.lt, lt); gl.uniform1f(MU.ex, relief()); gl.uniform1f(MU.Rf, R); gl.uniform1f(MU.co, co); gl.uniform3f(MU.sun, sv[0], sv[1], sv[2]);
+    gl.uniform1f(MU.t, tt); gl.uniform1f(MU.k, cur.k); gl.uniform1f(MU.g, glow); gl.uniform1f(MU.lt, lt); gl.uniform1f(MU.ex, relief()); gl.uniform1f(MU.Rf, R); gl.uniform1f(MU.co, co); gl.uniform3f(MU.sun, sv[0], sv[1], sv[2]); gl.uniform1f(MU.nt, nite);
     gl.drawElements(gl.TRIANGLES, mesh.n, gl.UNSIGNED_SHORT, 0);
   }
 

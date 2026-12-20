@@ -77,7 +77,7 @@
     if (st.busy || !st.session || !api()) return;
     if (!navigator.onLine) { st.lastErr = 'Hors connexion : envoi dès le retour d\'internet'; refreshUi(); return; }
     const linked = await metaGet('syncUser');
-    if (linked !== st.session.user.id) { if (manual || !st.needsChoice) await firstLink(); return; }
+    if (linked !== st.session.user.id) { if (manual || !st.needsChoice) { st.linking = true; try { await firstLink(); } finally { st.linking = false; } } return; }
     st.busy = true; st.lastErr = ''; refreshUi();
     try {
       let since = (await metaGet('syncCursor')) || 0, guard = 0;
@@ -114,7 +114,12 @@
       st.lastOk = Date.now(); try { localStorage.setItem('np-sync-ok', String(st.lastOk)); } catch (e) {}
       if (manual) toast('Synchronisé ✓');
     } catch (e) {
-      if (e.code === 'owner') { st.busy = false; await wipeLocal(st.pending > 0); await linkTo(false); return; }
+      if (e.code === 'owner' && !st.ownerFix) {
+        // Les données de l'appareil appartiennent à un autre compte : on recale le compte réel, on vide, on recharge (une seule fois).
+        st.ownerFix = true; st.busy = false;
+        try { const me = await call('/api/me', null, 'GET'); if (me.user) saveSession(Object.assign({}, st.session, { user: me.user })); } catch (x) {}
+        await wipeLocal(st.pending > 0); await linkTo(false); st.ownerFix = false; return;
+      }
       st.lastErr = e.code === 'net' ? 'Serveur injoignable, nouvel essai plus tard' : e.message;
       if (e.status === 401) { st.lastErr = 'Session expirée : reconnecte-toi'; }
       if (manual) toast(st.lastErr);
@@ -259,6 +264,7 @@
     saveSession({ token: r.token, user: r.user, expiresAt: r.expiresAt });
     await guardOwner();
     closeIfOpen(); toast(msg); bindTriggers(); render(); await syncNow(true);
+    loadMe().then(pkForce);
   }
 
   let mode = 'login';
@@ -277,12 +283,15 @@
         ${errLine()}
         <button class="btn primary block" type="submit" id="aGo">${signup ? 'Créer mon compte' : 'Me connecter'}</button>
       </form>
-      ${!signup ? '<button class="btn ghost block link-btn" data-act="authforgot">Mot de passe oublié ?</button>' : ''}
+      ${!signup ? `<div class="alt-login">${pkOk() ? `<button class="btn block" data-act="pklogin">${IC('finger')}Empreinte ou visage</button>` : ''}<button class="btn block" data-act="qrshow">${IC('qr')}Avec mon téléphone</button></div>
+      <button class="btn ghost block link-btn" data-act="authforgot">Mot de passe oublié ?</button>` : ''}
       <button class="btn ghost block" data-close>Annuler</button>`);
     onSubmit(async () => {
       const email = $('#aEmail').value.trim(), password = $('#aPass').value;
       if (signup && password !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
-      const r = await call(signup ? '/api/signup' : '/api/login', { email, password, device: device(), devId: devId() });
+      let r;
+      try { r = await call(signup ? '/api/signup' : '/api/login', { email, password, device: device(), devId: devId() }); }
+      catch (e) { if (e.code === 'passkey_required') document.querySelectorAll('.alt-login .btn').forEach(b => b.classList.add('primary')); throw e; }
       if (r.needCode) return askLoginCode(r, email);
       await signedIn(r, signup ? 'Compte créé ✓' : 'Connecté ✓');
       if (signup && r.verifyTicket) { if (st.needsChoice && st.needsChoice !== 'later') st.pendingVerify = [r.verifyTicket, email]; else askVerify(r.verifyTicket, email); }
@@ -360,6 +369,121 @@
     });
     return true;
   }
+  /* ---------- Empreinte ou visage (clé d'accès) ---------- */
+  const pkOk = () => !!(window.PublicKeyCredential && navigator.credentials && navigator.credentials.create);
+  const b64e = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const b64d = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+  const pkErr = e => e && (e.name === 'NotAllowedError' || e.name === 'AbortError') ? null : (e && e.message) || 'Empreinte indisponible';
+  async function pkLogin() {
+    if (!pkOk()) { toast('Cet appareil ne permet pas la connexion par empreinte'); return; }
+    try {
+      const o = await call('/api/passkey/login/start', {});
+      const c = await navigator.credentials.get({ publicKey: { challenge: b64d(o.challenge), userVerification: 'required', timeout: 60000 } });
+      const r = c.response;
+      const x = await call('/api/passkey/login/finish', { id: o.id, rawId: b64e(c.rawId), clientDataJSON: b64e(r.clientDataJSON), authenticatorData: b64e(r.authenticatorData), signature: b64e(r.signature), device: device(), devId: devId() });
+      await signedIn(x, 'Connecté ✓');
+    } catch (e) { const m = pkErr(e); if (m) { const el = document.getElementById('aErr'); if (el) el.textContent = m; else toast(m); } }
+  }
+  async function pkAdd(forced) {
+    if (!pkOk()) { toast('Cet appareil ne permet pas la connexion par empreinte'); return false; }
+    try {
+      const o = await call('/api/passkey/register/start', {});
+      const c = await navigator.credentials.create({ publicKey: {
+        challenge: b64d(o.challenge), rp: { name: 'Pulse Work' },
+        user: { id: b64d(o.userId), name: o.email, displayName: (typeof S !== 'undefined' && S.userName) || o.email },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+        excludeCredentials: o.exclude.map(id => ({ type: 'public-key', id: b64d(id) })), attestation: 'none', timeout: 60000 } });
+      const r = c.response;
+      if (!r.getPublicKey || !r.getAuthenticatorData || !r.getPublicKey()) throw new Error('Cet appareil ne permet pas encore la connexion par empreinte.');
+      await call('/api/passkey/register/finish', { id: o.id, rawId: b64e(c.rawId), clientDataJSON: b64e(r.clientDataJSON), authenticatorData: b64e(r.getAuthenticatorData()),
+        publicKey: b64e(r.getPublicKey()), alg: r.getPublicKeyAlgorithm(), name: device() });
+      toast('Empreinte activée ✓'); st.me = null; await loadMe(); return true;
+    } catch (e) { const m = pkErr(e); if (m) toast(m); return false; }
+  }
+  async function pkSheet() {
+    let d; try { d = await call('/api/passkeys', null, 'GET'); } catch (e) { toast(e.message); return; }
+    openSheet(`<div class="sh-title">Empreinte ou visage</div>
+      <div class="dev-list">${d.passkeys.map(k => `<div class="dev-row">${IC('finger')}<div><b>${esc(k.name || 'Appareil')}</b><small>Ajoutée le ${new Date(k.createdAt).toLocaleDateString(NPPrefs.loc())}${k.lastUsed ? ' · utilisée ' + ago(k.lastUsed) : ''}</small></div>
+        <button class="chip sm" data-act="pkdel" data-id="${esc(k.id)}">Retirer</button></div>`).join('') || '<div class="empty">Aucun appareil</div>'}</div>
+      ${pkOk() ? '<button class="btn primary block" style="margin-top:12px" data-act="pkadd">Ajouter cet appareil</button>' : '<div class="note">Cet appareil ne permet pas la connexion par empreinte.</div>'}
+      <button class="btn ghost block" data-close>Fermer</button>`);
+  }
+  // Empreinte imposée par l'administrateur : demandée une fois connecté, tant qu'aucun appareil n'est enregistré.
+  function pkForce() {
+    const me = st.me; if (!me || !me.pkRequired || me.passkeys || !pkOk() || sheetOpen()) return;
+    openSheet(`<div class="sh-title">Ajoute ton empreinte</div><div class="sh-sub">Demandé par ton administrateur.</div>
+      <button class="btn primary block" style="margin-top:14px" data-act="pkforce">${IC('finger')}Activer l'empreinte</button>`);
+  }
+
+  /* ---------- Ouvrir le PC avec le téléphone (QR code) ---------- */
+  let qrRun = 0;
+  function loadQrLib() {
+    if (window.qrcode) return Promise.resolve();
+    return new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'vendor/qrcode.js'; s.onload = ok; s.onerror = () => ko(new Error('QR code indisponible')); setTimeout(() => window.qrcode ? ok() : ko(new Error('QR code indisponible')), 10000); document.head.appendChild(s); });
+  }
+  async function qrShow() {
+    const run = ++qrRun;
+    openSheet(`<div class="sh-title">Avec mon téléphone</div><div class="sh-sub">Pulse Work › Réglages › Ouvrir sur un ordinateur</div>
+      <div class="qr-box" id="qrBox"><div class="note">…</div></div><div class="qr-time" id="qrTime"></div><div class="note err-line" id="aErr"></div>
+      <button class="btn ghost block" data-act="authopen">Revenir</button>`);
+    let q;
+    try { await loadQrLib(); q = await call('/api/qr/start', { device: device() }); }
+    catch (e) { const el = document.getElementById('aErr'); if (el) el.textContent = e.code === 'net' ? 'Pas de connexion au serveur' : e.message; return; }
+    if (run !== qrRun) return;
+    const url = location.origin + location.pathname.replace(/index\.html$/, '') + '#qr=' + q.id;
+    const g = qrcode(0, 'M'); g.addData(url); g.make();
+    const box = document.getElementById('qrBox'); if (!box) return;
+    box.innerHTML = g.createSvgTag({ cellSize: 4, margin: 3, scalable: true });
+    const end = Date.now() + q.expiresIn * 1000;
+    const tick = async () => {
+      if (run !== qrRun || !document.getElementById('qrBox')) return;
+      const left = Math.max(0, Math.round((end - Date.now()) / 1000)), tm = document.getElementById('qrTime');
+      if (!left) { box.innerHTML = '<button class="btn block" data-act="qrshow">Nouveau QR code</button>'; if (tm) tm.textContent = ''; return; }
+      if (tm) tm.textContent = left + ' s';
+      try {
+        const r = await call('/api/qr/poll', { id: q.id, secret: q.secret, device: device(), devId: devId() });
+        if (r.status === 'approved') { qrRun++; await signedIn(r, 'Connecté ✓'); return; }
+      } catch (e) {
+        if (e.code === 'qr_refused' || e.code === 'qr_expired' || e.code === 'disabled') { const el = document.getElementById('aErr'); if (el) el.textContent = e.message; box.innerHTML = '<button class="btn block" data-act="qrshow">Nouveau QR code</button>'; return; }
+      }
+      setTimeout(tick, 2000);
+    };
+    setTimeout(tick, 1500);
+  }
+  // Téléphone connecté : confirmer l'ouverture d'un ordinateur (lien du QR ou scan dans l'app).
+  async function qrConfirm(id) {
+    if (!st.session) { toast('Connecte-toi d\'abord sur ce téléphone'); return; }
+    for (let i = 0; i < 50 && (st.busy || st.linking); i++) await new Promise(r => setTimeout(r, 200)); // laisser finir la synchro en cours
+    let info; try { info = await call('/api/qr/info?id=' + encodeURIComponent(id), null, 'GET'); } catch (e) { toast(e.message); return; }
+    openSheet(`<div class="sh-title">Ouvrir Pulse Work sur cet ordinateur ?</div>
+      <div class="sh-sub">${esc(info.device || 'Ordinateur')} · ${esc(st.session.user.email)}</div>
+      <button class="btn primary block" style="margin-top:14px" data-act="qryes" data-id="${esc(id)}">Ouvrir</button>
+      <button class="btn block" data-act="qrno" data-id="${esc(id)}">Ce n'est pas moi</button>`);
+  }
+  async function qrDecide(id, approve) {
+    try { await call('/api/qr/decide', { id, approve }); closeSheet(); toast(approve ? 'Ordinateur ouvert ✓' : 'Connexion refusée'); } catch (e) { toast(e.message); }
+  }
+  const qrIdOf = txt => { const m = /#qr=([A-Za-z0-9_-]{10,40})$/.exec(String(txt || '')); if (!m) return null; try { return new URL(txt).origin === location.origin ? m[1] : null; } catch (e) { return null; } };
+  async function qrScan() {
+    if (!('BarcodeDetector' in window) || !navigator.mediaDevices) { openSheet(`<div class="sh-title">Ouvrir sur un ordinateur</div><div class="sh-sub">Vise le QR code avec l'appareil photo du téléphone.</div><button class="btn ghost block" data-close>Fermer</button>`); return; }
+    let stream;
+    openSheet(`<div class="sh-title">Vise le QR code</div><div class="qr-cam"><video id="qrVid" playsinline muted></video></div><button class="btn ghost block" data-act="qrstop">Annuler</button>`);
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const v = document.getElementById('qrVid'); if (!v) { stream.getTracks().forEach(t => t.stop()); return; }
+      v.srcObject = stream; await v.play();
+      const det = new BarcodeDetector({ formats: ['qr_code'] }); qrStream = stream;
+      const loop = async () => {
+        if (!document.getElementById('qrVid')) { stream.getTracks().forEach(t => t.stop()); return; }
+        try { const c = await det.detect(v); const id = c.length && qrIdOf(c[0].rawValue); if (id) { stream.getTracks().forEach(t => t.stop()); return qrConfirm(id); } } catch (e) {}
+        setTimeout(loop, 250);
+      };
+      loop();
+    } catch (e) { if (stream) stream.getTracks().forEach(t => t.stop()); toast('Caméra indisponible'); }
+  }
+  let qrStream = null;
+  const qrStop = () => { if (qrStream) qrStream.getTracks().forEach(t => t.stop()); qrStream = null; closeSheet(); };
   async function changePass() {
     await loadMe();
     const needCurrent = st.mailOn;
@@ -452,11 +576,12 @@
     const me = st.me && st.me.user ? st.me.user : {};
     return `<h2>Confidentialité et sécurité</h2>
       <div class="card set-card">
+        ${row('finger', 'Empreinte ou visage', st.me ? (st.me.passkeys ? `${st.me.passkeys} appareil${st.me.passkeys > 1 ? 's' : ''}` : (st.me.pkRequired ? 'Demandée par ton administrateur' : 'Pas encore activée')) : '', 'pkopen')}
+        ${row('qr', 'Ouvrir sur un ordinateur', 'Scanner le QR code affiché', 'qrscan')}
         ${row('devices', 'Appareils connectés', 'Voir et déconnecter un appareil', 'devices')}
-        ${st.mailOn && me.emailVerified ? `<label class="set-row toggle">${IC('shield')}<span><b>Code par e-mail sur un nouvel appareil</b><small>Connexion en deux étapes</small></span><input type="checkbox" id="twoStep" ${me.twoStep ? 'checked' : ''}></label>` : `<div class="set-row static">${IC('shield')}<span><b>Connexion en deux étapes</b><small>Disponible quand l'envoi d'e-mails sera activé et ton adresse confirmée</small></span></div>`}
+        ${st.mailOn && me.emailVerified ? `<label class="set-row toggle">${IC('shield')}<span><b>Code par e-mail sur un nouvel appareil</b><small>Connexion en deux étapes</small></span><input type="checkbox" id="twoStep" ${me.twoStep ? 'checked' : ''}></label>` : `<div class="set-row static">${IC('shield')}<span><b>Code par e-mail sur un nouvel appareil</b><small>Avec l'envoi d'e-mails</small></span></div>`}
         ${row('download', 'Télécharger toutes mes données', 'Sauvegarde complète (.json)', 'backup')}
         ${row('trash', 'Supprimer mon compte', 'Les données de cet appareil sont gardées', 'delaccount', 'danger')}
-        <div class="note" style="padding:10px 4px 2px">Tes données sont rangées sur ton compte, séparées de celles des autres comptes. Le mot de passe n'est jamais stocké en clair.</div>
       </div>`;
   }
   function bindSettings() {
@@ -483,13 +608,20 @@
   function start() {
     countPending().then(refreshUi);
     if (!st.session) { openInfo(); return; }
-    bindTriggers(); syncNow(false); loadMe().then(refreshUi);
+    bindTriggers(); syncNow(false); loadMe().then(() => { refreshUi(); pkForce(); });
   }
   const actions = {
     authopen: () => openLogin(),
     authlogin: () => openLogin('login'),
     authsignup: () => openLogin('signup'),
     authforgot: forgot,
+    pklogin: pkLogin,
+    async pkadd() { if (await pkAdd()) pkSheet(); },
+    async pkforce() { if (await pkAdd(true)) closeSheet(); },
+    pkopen: pkSheet,
+    async pkdel(t) { if (!confirm('Retirer cet appareil ?')) return; try { await call('/api/passkeys/delete', { id: t.dataset.id }); st.me = null; await loadMe(); pkSheet(); } catch (e) { toast(e.message); } },
+    qrshow: qrShow, qrscan: qrScan, qrstop: qrStop,
+    qryes(t) { qrDecide(t.dataset.id, true); }, qrno(t) { qrDecide(t.dataset.id, false); },
     authlogout: logout,
     changepass: changePass,
     verifysend: verifySend,
@@ -518,12 +650,13 @@
       logoutAll: id => call('/api/admin/users/logout', { id }),
       rename: (id, name) => call('/api/admin/users/name', { id, name }),
       data: id => call('/api/admin/users/data?id=' + encodeURIComponent(id), null, 'GET'),
+      pkRequire: (id, required) => call('/api/admin/passkey', id ? { id, required } : { all: true, required }),
       reset: (id, password) => call('/api/admin/users/password', { id, password }),
       scoring: (from, to) => call('/api/admin/scoring?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), null, 'GET')
     },
     get enabled() { return !!api(); },
     get mailOn() { return !!st.mailOn; },
-    inviteFromUrl,
+    inviteFromUrl, qrConfirm, qrIdOf,
     _state: st, syncNow
   };
 })();
