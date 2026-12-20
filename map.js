@@ -113,9 +113,26 @@
     map.addLayer({ id: 'np-halo', type: 'circle', source: 'np', paint: { 'circle-color': ['get', 'color'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 9, 12, 20, 16, 30], 'circle-blur': 1, 'circle-opacity': .35 } });
     map.addLayer({ id: 'np-core', type: 'circle', source: 'np', paint: { 'circle-color': ['get', 'color'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 3.5, 14, 7], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.4, 'circle-stroke-opacity': .85 } });
     map.addLayer({ id: 'np-name', type: 'symbol', source: 'np', minzoom: 11, layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 13, 'text-offset': [0, 1.35], 'text-anchor': 'top', 'text-max-width': 9 }, paint: { 'text-color': '#eafaff', 'text-halo-color': '#040b18', 'text-halo-width': 1.6 } });
+    addTraffic();
     map.on('click', 'np-core', function (e) { var f = e.features && e.features[0]; if (f && window.NPGlobe && NPGlobe.pick) NPGlobe.pick(f.properties.id); });
     map.on('mouseenter', 'np-core', function () { map.getCanvas().style.cursor = 'pointer'; });
     map.on('mouseleave', 'np-core', function () { map.getCanvas().style.cursor = ''; });
+  }
+  /* Trafic réel (TomTom, via le serveur) : lignes de couleur sous les noms, interrupteur sur la carte */
+  var trafficOn = (function () { try { return localStorage.getItem('np-traffic') !== '0'; } catch (e) { return true; } })();
+  function addTraffic() {
+    var t = window.NPSync && NPSync.traffic; if (!t) return;
+    try {
+      map.addSource('np-traffic', { type: 'raster', tiles: [t.base + '/api/traffic/{z}/{x}/{y}.png'], tileSize: 256, minzoom: 6, maxzoom: 20 });
+      map.addLayer({ id: 'np-traffic', type: 'raster', source: 'np-traffic', minzoom: 9, layout: { visibility: trafficOn ? 'visible' : 'none' }, paint: { 'raster-opacity': .85, 'raster-fade-duration': 250 } }, 'highway_name_other');
+    } catch (e) { return; }
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'npmap-traffic' + (trafficOn ? ' on' : ''); b.textContent = 'Trafic';
+    b.setAttribute('aria-pressed', String(trafficOn));
+    b.addEventListener('click', function () {
+      trafficOn = !trafficOn; try { localStorage.setItem('np-traffic', trafficOn ? '1' : '0'); } catch (e) {}
+      layout('np-traffic', 'visibility', trafficOn ? 'visible' : 'none'); b.classList.toggle('on', trafficOn); b.setAttribute('aria-pressed', String(trafficOn));
+    });
+    if (box) box.appendChild(b);
   }
   /* Respiration lente des points (15 images/s, seulement quand la carte est visible) */
   function pulse(now) {
@@ -155,7 +172,8 @@
       map = new maplibregl.Map({
         container: box.querySelector('.npmap-c'), style: STYLE, center: [v.lon, v.lat], zoom: v.zoom, pitch: 0, bearing: 0,
         attributionControl: false, maxPitch: 72, minZoom: .5, fadeDuration: 150, pixelRatio: Math.min(2, window.devicePixelRatio || 1),
-        antialias: false, renderWorldCopies: false, dragRotate: true, pitchWithRotate: true
+        antialias: false, renderWorldCopies: false, dragRotate: true, pitchWithRotate: true,
+        transformRequest: function (url) { var t = window.NPSync && NPSync.traffic; return t && url.indexOf(t.base + '/api/traffic/') === 0 ? { url: url, headers: { Authorization: 'Bearer ' + t.token } } : { url: url }; }
       });
       /* Même place que le globe à l'écran (il est souvent dans le haut de l'accueil), puis glisse au centre */
       var padB = v.y != null ? Math.max(0, Math.round(innerHeight * (1 - 2 * v.y))) : 0;

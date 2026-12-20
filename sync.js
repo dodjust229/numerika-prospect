@@ -244,7 +244,7 @@
   const codeField = () => `<div class="field"><label for="aCode">Code reçu par e-mail (6 chiffres)</label>
     <input id="aCode" class="code-in" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" required></div>`;
   const errLine = () => '<div class="note err-line" id="aErr"></div>';
-  async function openInfo() { try { const o = await call('/api/open', null, 'GET'); st.mailOn = !!o.mail; return o; } catch (e) { return null; } }
+  async function openInfo() { try { const o = await call('/api/open', null, 'GET'); st.mailOn = !!o.mail; st.traffic = !!o.traffic; return o; } catch (e) { return null; } }
   function bindEyes() {
     document.querySelectorAll('[data-eye]').forEach(b => b.onclick = () => {
       const i = document.getElementById(b.dataset.eye), show = i.type === 'password';
@@ -543,7 +543,7 @@
   }
   async function loadMe() {
     if (!st.session) return null;
-    try { const r = await call('/api/me', null, 'GET'); st.me = r; st.mailOn = !!r.mail; return r; } catch (e) { return st.me; }
+    try { const r = await call('/api/me', null, 'GET'); st.me = r; st.mailOn = !!r.mail; st.traffic = !!r.traffic; return r; } catch (e) { return st.me; }
   }
 
   /* ---------- Affichage ---------- */
@@ -656,6 +656,8 @@
     },
     get enabled() { return !!api(); },
     get mailOn() { return !!st.mailOn; },
+    // Trafic réel : tuiles demandées au serveur avec la session (la clé TomTom reste sur Cloudflare)
+    get traffic() { return st.traffic && st.session && api() ? { base: api(), token: st.session.token } : null; },
     inviteFromUrl, qrConfirm, qrIdOf,
     _state: st, syncNow
   };

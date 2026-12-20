@@ -61,17 +61,25 @@ const validEmail = e => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(e);
 /* ---------- E-mails (Brevo ou Resend, clé en secret Cloudflare, jamais dans le dépôt) ---------- */
 // Actif dès que le secret BREVO_API_KEY existe : l'expéditeur est pris dans MAIL_FROM, sinon dans les expéditeurs validés du compte Brevo.
 const mailOn = env => env.MAIL_DEV === '1' || !!env.BREVO_API_KEY || !!(env.MAIL_FROM && env.RESEND_API_KEY);
-let brevoSender = null, brevoSenderAt = 0;
+let brevoSender = null, brevoSenderAt = 0, brevoFailAt = 0;
 async function senderOf(env) {
   if (env.MAIL_FROM) return env.MAIL_FROM;
   if (brevoSender && Date.now() - brevoSenderAt < 3600e3) return brevoSender;
   const r = await fetch('https://api.brevo.com/v3/senders', { headers: { 'api-key': env.BREVO_API_KEY, Accept: 'application/json' } });
-  if (!r.ok) { console.error('senders', r.status); throw Object.assign(new Error('mail_failed'), { status: 502 }); }
+  if (!r.ok) { console.error('senders', r.status); brevoFailAt = Date.now(); throw Object.assign(new Error('mail_failed'), { status: 502 }); }
   const j = await r.json().catch(() => ({}));
   const s = (j.senders || []).find(x => x.active && x.email);
-  if (!s) { console.error('senders: aucun expéditeur actif'); throw Object.assign(new Error('mail_failed'), { status: 502 }); }
+  if (!s) { console.error('senders: aucun expéditeur actif'); brevoFailAt = Date.now(); throw Object.assign(new Error('mail_failed'), { status: 502 }); }
   brevoSender = s.email; brevoSenderAt = Date.now();
   return brevoSender;
+}
+// Clé valide et expéditeur validé dans Brevo ? Vérifié sans envoyer aucun e-mail (liste des expéditeurs, gardée 1 h ; échec gardé 5 min).
+async function mailReady(env) {
+  if (!mailOn(env) || env.MAIL_DEV === '1') return mailOn(env);
+  if (!env.BREVO_API_KEY) return !!env.MAIL_FROM;
+  if (brevoSender && Date.now() - brevoSenderAt < 3600e3) return true;
+  if (Date.now() - brevoFailAt < 300e3) return false;
+  try { await senderOf(env); return true; } catch (e) { return false; }
 }
 const appUrl = env => String(env.ALLOWED_ORIGINS || '').split(',')[0].trim() || 'https://numerika-prospect.onrender.com';
 async function sendMail(env, to, subject, text) {
@@ -456,7 +464,7 @@ async function adminScoring(req, env, url) {
 async function status(req, env, user) {
   const r = await env.DB.prepare("SELECT SUM(kind = 'p' AND deleted = 0) AS prospects, SUM(kind = 'c' AND deleted = 0) AS calls FROM records WHERE user_id = ?").bind(user.id).first();
   const pk = await env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user.id).first('n');
-  return json(req, env, 200, { user: pub(user), prospects: r.prospects || 0, calls: r.calls || 0, mail: mailOn(env), passkeys: pk || 0, pkRequired: !!user.pk_required });
+  return json(req, env, 200, { user: pub(user), prospects: r.prospects || 0, calls: r.calls || 0, mail: mailOn(env), traffic: !!env.TOMTOM_API_KEY, passkeys: pk || 0, pkRequired: !!user.pk_required });
 }
 
 /* ---------- Clés d'accès (empreinte / visage, WebAuthn) et connexion du PC par QR code ---------- */
@@ -613,13 +621,42 @@ async function adminPkRequire(req, env) {
   return json(req, env, 200, { ok: true, required: !!b.required });
 }
 
+/* ---------- Trafic réel (TomTom) : tuiles servies par le serveur, la clé ne quitte jamais Cloudflare ---------- */
+const sessOk = new Map(); // jeton haché → fin de validité en mémoire (évite une lecture de la base par tuile)
+async function traffic(req, env, ctx, m) {
+  if (!env.TOMTOM_API_KEY) return err(req, env, 404, 'traffic_off', 'Trafic non activé.');
+  const z = +m[1], x = +m[2], y = +m[3];
+  if (!(z >= 6 && z <= 20 && x >= 0 && y >= 0 && x < 2 ** z && y < 2 ** z)) return err(req, env, 400, 'tile', 'Tuile invalide.');
+  // Réservé aux comptes connectés (la clé gratuite a un quota par jour)
+  const tk = /^Bearer\s+([A-Za-z0-9_-]{20,})$/.exec(req.headers.get('Authorization') || '');
+  if (!tk) return err(req, env, 401, 'unauthorized', 'Session expirée. Reconnecte-toi.');
+  const th = await sha256(tk[1]);
+  if (!(sessOk.get(th) > Date.now())) {
+    if (!(await auth(req, env))) return err(req, env, 401, 'unauthorized', 'Session expirée. Reconnecte-toi.');
+    if (sessOk.size > 500) sessOk.clear();
+    sessOk.set(th, Date.now() + 300e3);
+  }
+  // Cache Cloudflare 2 min par tuile, commun à tous les appareils
+  const cache = caches.default, ck = new Request(`https://traffic.cache/flow/${z}/${x}/${y}.png`);
+  let r = await cache.match(ck);
+  if (!r) {
+    let up = null;
+    try { up = await fetch(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/${z}/${x}/${y}.png?tileSize=256&key=${encodeURIComponent(env.TOMTOM_API_KEY)}`); } catch (e) { console.error('traffic', e.message); }
+    if (!up || !up.ok) { if (up) console.error('traffic', up.status); return err(req, env, 502, 'traffic', 'Trafic indisponible.'); }
+    r = new Response(up.body, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=120' } });
+    ctx && ctx.waitUntil ? ctx.waitUntil(cache.put(ck, r.clone())) : await cache.put(ck, r.clone());
+  }
+  const h = new Headers(r.headers); Object.entries(cors(req, env)).forEach(([k, v]) => h.set(k, v)); h.set('Cache-Control', 'private, max-age=120');
+  return new Response(r.body, { status: 200, headers: h });
+}
+
 async function sessions(req, env, user) {
   const { results } = await env.DB.prepare('SELECT token_hash, device, created_at, last_seen FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen DESC').bind(user.id, Date.now()).all();
   return json(req, env, 200, { sessions: results.map(s => ({ id: s.token_hash.slice(0, 16), device: s.device || '', createdAt: s.created_at, lastSeen: s.last_seen || 0, current: s.token_hash === user.tokenHash })) });
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req, env) });
     try {
@@ -627,9 +664,11 @@ export default {
       if (p === '/api/health') return json(req, env, 200, { ok: true });
       if (p === '/api/open' && req.method === 'GET') {
         const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first('n');
-        return json(req, env, 200, { signupOpen: n === 0, mail: mailOn(env) });
+        return json(req, env, 200, { signupOpen: n === 0, mail: mailOn(env), mailReady: await mailReady(env), traffic: !!env.TOMTOM_API_KEY });
       }
       if (p === '/api/dev/mail' && env.MAIL_DEV === '1') return json(req, env, 200, devMail || {});
+      const tm = req.method === 'GET' && /^\/api\/traffic\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.png$/.exec(p);
+      if (tm) return await traffic(req, env, ctx, tm);
       if (post && p === '/api/signup') return await signup(req, env);
       if (post && p === '/api/login') return await login(req, env);
       if (post && p === '/api/login/code') return await loginCode(req, env);

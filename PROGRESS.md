@@ -223,3 +223,10 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Robustesse : si un appareil garde une session dont le compte ne correspond plus, l'app recale le compte, vide et recharge une seule fois (pas de boucle).
 - Tests : 30 vérifications serveur avec un authentificateur simulé (vraies signatures), v21.js 18/18 (empreinte de bout en bout, QR entre deux appareils, lien #qr, refus, obligation admin), v20 34/34, carte 19/19, toutes les autres suites vertes.
 - Non vérifié : rendu réel du globe et de la carte 3D sur un téléphone, empreinte sur un vrai Android/iPhone, scan par la caméra.
+
+## v22 (20/12/2026) : e-mails actifs, trafic réel prêt
+- E-mails de sécurité : actifs depuis que Kevin a ajouté BREVO_API_KEY. /api/open renvoie mailReady (clé valide et expéditeur validé dans Brevo), vérifié par la liste des expéditeurs Brevo, sans envoyer d'e-mail. Vérifié en ligne : mail true, mailReady true. Test « Mot de passe oublié » laissé à Kevin.
+- Trafic réel (TomTom) prêt, inactif tant que le secret TOMTOM_API_KEY manque : tuiles servies par le Worker (/api/traffic/{z}/{x}/{y}.png, zoom 6 à 20), réservées aux comptes connectés, mises en cache 2 min chez Cloudflare (quota gratuit préservé) ; la clé ne quitte jamais Cloudflare. Style TomTom « relative0-dark », sous les noms de rues, dès le zoom 9 ; interrupteur « Trafic » sur la carte (choix gardé).
+- CSP : img-src autorise l'API. Cache sw.js v29.
+- Tests : carte 22/22 (trafic : couche, session jointe, interrupteur), serveur local (trafic éteint 404, tuile invalide, sans session 401, panne TomTom 502), v21 18/18, v20 34/34, passkeys 30/30, autres suites vertes.
+- Non vérifié : tuiles TomTom réelles (pas de clé, réseau du bac à sable fermé).
