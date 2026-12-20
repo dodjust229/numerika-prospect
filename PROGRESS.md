@@ -230,3 +230,8 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - CSP : img-src autorise l'API. Cache sw.js v29.
 - Tests : carte 22/22 (trafic : couche, session jointe, interrupteur), serveur local (trafic éteint 404, tuile invalide, sans session 401, panne TomTom 502), v21 18/18, v20 34/34, passkeys 30/30, autres suites vertes.
 - Non vérifié : tuiles TomTom réelles (pas de clé, réseau du bac à sable fermé).
+
+## v22.1 (20/12/2026) : trafic réel allumé
+- Kevin a ajouté TOMTOM_API_KEY (en variable texte, pas encore en secret chiffré). /api/open renvoie trafficReady : une tuile de test TomTom (6/32/31) est demandée au plus toutes les 30 min, sans renvoyer ni écrire la clé. Vérifié en ligne : traffic true, trafficReady true.
+- Déploiement du Worker désormais par « contenu seul » (PUT …/scripts/numerika-prospect-api/content) : variables, secrets et liaisons restent tels quels.
+- À faire par Kevin : chiffrer la variable TOMTOM_API_KEY dans Cloudflare (bouton Chiffrer / Encrypt) pour qu'elle ne soit plus lisible dans le tableau de bord.

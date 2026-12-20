@@ -623,6 +623,18 @@ async function adminPkRequire(req, env) {
 
 /* ---------- Trafic réel (TomTom) : tuiles servies par le serveur, la clé ne quitte jamais Cloudflare ---------- */
 const sessOk = new Map(); // jeton haché → fin de validité en mémoire (évite une lecture de la base par tuile)
+// La clé TomTom répond-elle ? Une seule tuile de test (sur le Golfe de Guinée), résultat gardé 30 min ; la clé n'est jamais renvoyée ni écrite.
+let tomOk = null, tomAt = 0, tomStatus = 0;
+async function trafficReady(env) {
+  if (!env.TOMTOM_API_KEY) return false;
+  if (tomOk !== null && Date.now() - tomAt < 1800e3) return tomOk;
+  try {
+    const r = await fetch(`https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/6/32/31.png?tileSize=256&key=${encodeURIComponent(env.TOMTOM_API_KEY)}`);
+    tomStatus = r.status; tomOk = r.ok && /image/.test(r.headers.get('Content-Type') || '');
+    try { await r.arrayBuffer(); } catch (e) {}
+  } catch (e) { tomStatus = 0; tomOk = false; }
+  tomAt = Date.now(); return tomOk;
+}
 async function traffic(req, env, ctx, m) {
   if (!env.TOMTOM_API_KEY) return err(req, env, 404, 'traffic_off', 'Trafic non activé.');
   const z = +m[1], x = +m[2], y = +m[3];
@@ -664,7 +676,8 @@ export default {
       if (p === '/api/health') return json(req, env, 200, { ok: true });
       if (p === '/api/open' && req.method === 'GET') {
         const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first('n');
-        return json(req, env, 200, { signupOpen: n === 0, mail: mailOn(env), mailReady: await mailReady(env), traffic: !!env.TOMTOM_API_KEY });
+        const tr = await trafficReady(env);
+        return json(req, env, 200, { signupOpen: n === 0, mail: mailOn(env), mailReady: await mailReady(env), traffic: !!env.TOMTOM_API_KEY, trafficReady: tr, ...(env.TOMTOM_API_KEY && !tr ? { trafficStatus: tomStatus } : {}) });
       }
       if (p === '/api/dev/mail' && env.MAIL_DEV === '1') return json(req, env, 200, devMail || {});
       const tm = req.method === 'GET' && /^\/api\/traffic\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.png$/.exec(p);
