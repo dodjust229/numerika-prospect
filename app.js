@@ -266,30 +266,80 @@ function introDue() {
   let day = '', act = 0; try { day = localStorage.getItem('np-intro-day') || ''; act = +localStorage.getItem('np-active') || 0; } catch (e) {}
   return day !== dayKey(new Date()) || Date.now() - act > IDLE_MS;
 }
-/* Ouverture Pulse : le logo vibre, le halo décompte 20 s, puis on entre. Un appui sur le logo ou sur « Accéder à mon espace » fait entrer tout de suite.
-   Au lancement et au retour après 15 min d'absence. Pas de zoom : simple fondu vers l'écran. */
-const SPLASH_IDLE = 15 * 6e4, OPEN_MS = 20000;
-const BOOT_HTML = `<div class="boot-core"><button class="boot-orb" type="button" aria-label="Accéder à mon espace"><i class="boot-ring"></i><i class="boot-ring r2"></i><svg class="boot-halo" viewBox="0 0 120 120" aria-hidden="true"><circle class="h-bg" cx="60" cy="60" r="56"/><circle class="h-fg" cx="60" cy="60" r="56"/></svg><span class="boot-mark"><img src="icons/pw-mark-128.png" alt=""></span><b class="boot-count">20</b></button><div class="boot-name">PULSE <span>WORK</span></div><button class="boot-go" type="button">${'Accéder à mon espace'}</button></div>`;
+/* Ouverture Pulse : le logo bat avec quelques vibrations, des chiffres du compte motivent, un appui sur le bouton fait entrer.
+   Au lancement et au retour après 15 min d'absence. Pas de compte à rebours. */
+const SPLASH_IDLE = 15 * 6e4;
+const BOOT_HTML = `<div class="boot-core"><button class="boot-orb" type="button" aria-label="Accéder à mon espace"><i class="boot-ring"></i><i class="boot-ring r2"></i><span class="boot-mark"><img src="icons/pw-mark-128.png" alt=""></span></button><div class="boot-name">PULSE <span>WORK</span></div><div class="boot-msg"></div><button class="boot-go" type="button">Accéder à mon espace</button></div>`;
 function fadeBoot(el) { if (!el) return; el.classList.add('out'); setTimeout(() => el.remove(), 650); }
+// Série : jours d'affilée avec l'objectif atteint (aujourd'hui compte dès qu'il est atteint, sinon la série court depuis hier).
+function callsOn(day) { let n = 0; for (const c of S.calls) if (isCall(c) && c.at.slice(0, 10) === day) n++; return n; }
+function streakDays() {
+  const d = new Date(); let n = 0;
+  if (callsOn(dayKey(d)) >= goalFor(dayKey(d))) n++;
+  for (let i = 0; i < 400; i++) { d.setDate(d.getDate() - 1); const k = dayKey(d); if (callsOn(k) >= goalFor(k)) n++; else break; }
+  return n;
+}
+function bootStats() {
+  const now = new Date(), today = dayKey(now), y = new Date(); y.setDate(y.getDate() - 1);
+  const w = new Date(); w.setDate(w.getDate() - 6); const wk = dayKey(w), mk = today.slice(0, 7);
+  let rdv = 0, clients = 0, total = 0;
+  for (const c of S.calls) { if (!isCall(c)) continue; total++; const k = c.at.slice(0, 10); if (k >= wk && (c.outcome === 'rdv' || c.outcome === 'qualifie')) rdv++; if (k.slice(0, 7) === mk && (c.outcome === 'client' || c.outcome === 'paye')) clients++; }
+  const yc = callsOn(dayKey(y)), tier = [...GOALS].reverse().find(g => yc >= g) || 0;
+  return { name: S.userName || '', streak: streakDays(), yc, tier, rdv, clients, total, today: callsOn(today), goal: goalToday() };
+}
+function bootLines(b) {
+  const n = b.name ? `, ${b.name}` : '', s = (k, a, z = 's') => k > 1 ? a + z : a, out = [];
+  if (b.streak >= 2) out.push(`${b.streak} jours de feu d'affilée${n}.`);
+  if (b.tier) out.push(`Hier : ${b.yc} appels. Palier ${b.tier} franchi.`);
+  if (b.rdv) out.push(`${b.rdv} ${s(b.rdv, 'rendez-vous', '')} ${s(b.rdv, 'décroché')} en 7 jours${n}.`);
+  if (b.clients) out.push(`${b.clients} ${s(b.clients, 'client')} ${s(b.clients, 'signé')} ce mois-ci.`);
+  if (b.today && b.today < b.goal) out.push(`Déjà ${b.today} appels. Plus que ${b.goal - b.today} pour l'objectif.`);
+  if (b.today >= b.goal) out.push(`Objectif du jour atteint${n}. Chaque appel en plus compte.`);
+  if (b.total >= 100) out.push(`${b.total} appels passés depuis le début${n}.`);
+  if (!out.length) out.push(b.streak === 1 ? `Série lancée${n}. Demain, on la double.` : `Objectif du jour : ${b.goal} appels. On y va${n} ?`);
+  return out;
+}
+function bootPick(lines) {
+  let last = ''; try { last = localStorage.getItem('np-boot-last') || ''; } catch (e) {}
+  const day = Math.floor(Date.now() / 864e5); let k = day % lines.length;
+  if (lines.length > 1 && lines[k] === last) k = (k + 1) % lines.length;
+  try { localStorage.setItem('np-boot-last', lines[k]); } catch (e) {}
+  return lines[k];
+}
+function bootMsg(el) {
+  const box = el.querySelector('.boot-msg'); if (!box || !S.calls) return;
+  const b = bootStats(), I = NPPrefs.icon, date = new Date().toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' });
+  const chip = (ic, v, l, cls = '') => `<div class="bm-chip ${cls}">${I(ic)}<b>${v}</b><small>${l}</small></div>`;
+  box.innerHTML = `<div class="bm-date">${esc(date)}</div><h1 class="bm-head">${esc(bootPick(bootLines(b)))}</h1>
+    <div class="bm-chips">${chip('flame', b.streak, b.streak > 1 ? 'jours de feu' : 'jour de feu', b.streak ? 'hot' : '')}${chip('phone', b.yc, 'appels hier')}${chip('calendar', b.rdv, 'RDV en 7 jours')}</div>`;
+}
+let beatT = null;
+function bootBeat() {
+  clearInterval(beatT); let n = 0;
+  const go = () => { try { if (navigator.vibrate) navigator.vibrate([22, 130, 30]); } catch (e) {} if (++n >= 3) clearInterval(beatT); };
+  setTimeout(() => { go(); beatT = setInterval(go, 1400); }, 450);
+}
 function opening(el, goTab) {
   if (!el) {
     if ($('#boot')) return;
     el = document.createElement('div'); el.id = 'boot'; el.className = 'boot'; el.setAttribute('role', 'presentation'); el.innerHTML = BOOT_HTML;
     document.body.appendChild(el);
   }
-  el.dataset.on = '1';
-  const ms = OPEN_MS, t0 = Date.now(), cnt = el.querySelector('.boot-count');
-  el.style.setProperty('--d', ms + 'ms'); el.classList.add('run');
-  const tick = setInterval(() => { const left = Math.max(0, Math.ceil((ms - (Date.now() - t0)) / 1000)); if (cnt) cnt.textContent = left; }, 250);
+  el.dataset.on = '1'; el.classList.add('run');
+  if (!el.querySelector('.boot-msg')) { const m = document.createElement('div'); m.className = 'boot-msg'; const g = el.querySelector('.boot-go'); g.parentNode.insertBefore(m, g); }
+  bootMsg(el); bootBeat();
   let gone = false;
   const enter = () => {
-    if (gone) return; gone = true; clearTimeout(timer); clearInterval(tick); el.onclick = null;
+    if (gone) return; gone = true; clearInterval(beatT); el.onclick = null;
     if (goTab && goTab !== S.tab && $('#sheet').classList.contains('hidden')) { S.tab = goTab; history.pushState({ tab: goTab }, '', '#' + goTab); render(); window.scrollTo(0, 0); }
     markActive(); document.body.classList.add('reveal'); fadeBoot(el);
     setTimeout(() => document.body.classList.remove('reveal'), 800);
   };
-  const timer = setTimeout(enter, ms);
   el.onclick = e => { if (e.target.closest('.boot-orb,.boot-go')) enter(); };
+}
+// Barre de feu : les flammes montent avec les appels jusqu'à l'objectif.
+function fireBar(pct, cls = '') {
+  return `<div class="firebar ${cls}${pct >= 100 ? ' full' : ''}" style="--p:${pct}%" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="fb-fill"><i class="fb-tongues"></i><i class="fb-embers"></i></div></div>`;
 }
 let introOn = false;
 function playIntro() {
@@ -441,7 +491,7 @@ function homeGreeting(h) {
   return `Bonsoir${n}. On prépare les appels de demain ?`;
 }
 function viewHome() {
-  const h = homeData(), now = new Date(), I = NPPrefs.icon, goal = goalToday();
+  const h = homeData(), now = new Date(), I = NPPrefs.icon, goal = goalToday(), streak = streakDays();
   const max = Math.max(1, ...h.perDay), pct = Math.min(100, Math.round(h.callsToday / goal * 100));
   const next = h.rdvs[0];
   const tile = (k, ic, n, label, sub, tone = '') => `<button class="h-tile ${tone}" data-hw="${k}"><span class="h-ic">${I(ic)}</span><b>${n}</b><span>${label}</span><small>${sub}</small></button>`;
@@ -450,7 +500,7 @@ function viewHome() {
     <div class="h-intro">
       <div class="h-date">${now.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <h1 class="h-hello">${homeGreeting(h)}</h1>
-      <div class="h-goal" aria-label="Objectif du jour"><div class="h-goal-top"><span>${I('flame')}Objectif du jour</span><b>${h.callsToday} / ${goal}</b></div><div class="h-goal-bar"><i style="width:${pct}%"></i></div></div>
+      <div class="h-goal" aria-label="Objectif du jour"><div class="h-goal-top"><span>${I('flame')}Objectif du jour</span>${streak > 1 ? `<em class="streak" title="Série">${I('flame')}${streak}</em>` : ''}<b>${h.callsToday} / ${goal}</b></div>${fireBar(pct)}</div>
     </div>
     <aside class="h-side">
       <div class="h-grid">
@@ -597,7 +647,7 @@ function viewToday() {
       <div class="sub">${hello} · ${now.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' })}</div>
       <div class="q-head"><div class="q-count${prev != null && prev !== queue.length ? ' bump' : ''}"><b>${queue.length}</b><small>prospect${queue.length > 1 ? 's' : ''} à traiter</small></div>
         <div class="q-goal"><b>${callsToday} / ${goal}</b><small>${callsToday >= goal ? 'objectif atteint' : left + ' appel' + (left > 1 ? 's' : '') + ' restant' + (left > 1 ? 's' : '')} · ${pct} %</small></div></div>
-      <div class="goalbar"><i style="width:${pct}%"></i></div>
+      ${fireBar(pct, 'q')}
       <div class="goal-pick" role="group" aria-label="Objectif du jour"><span>Objectif du jour</span>${GOALS.map(g => `<button class="${g === goal ? 'on' : ''}" data-goal="${g}">${g}</button>`).join('')}</div>
       <div class="kpis">
         <div class="kpi"><b>${callsToday}</b><small>Appels du jour</small></div>
