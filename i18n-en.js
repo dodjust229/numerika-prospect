@@ -121,7 +121,10 @@ window.NP_EN = {
   'Connexion par empreinte': 'Fingerprint sign-in', 'Me déconnecter': 'Sign out', 'Me déconnecter de tous les appareils': 'Sign out of all devices', 'Utiliser le mot de passe': 'Use password', 'Déverrouiller': 'Unlock', 'Empreinte': 'Fingerprint',
   'Empreinte non reconnue': 'Fingerprint not recognized', 'Verrouillage activé': 'Lock turned on', 'Données de cet appareil': 'Data on this device', 'Données de cet appareil à valider': 'Data on this device to confirm', 'Réessayer': 'Retry', 'Mot de passe incorrect.': 'Wrong password.',
   // v24 · ouverture et feu
-  'jours de feu': 'days on fire', 'jour de feu': 'day on fire', 'appels hier': 'calls yesterday', 'RDV en 7 jours': 'meetings in 7 days'
+  'jours de feu': 'days on fire', 'jour de feu': 'day on fire', 'appels hier': 'calls yesterday', 'RDV en 7 jours': 'meetings in 7 days',
+  // v25 · notifications
+  'Notifications': 'Notifications', 'Rappels de fiches': 'Record callbacks', 'Rendez-vous': 'Meetings', 'Paliers': 'Levels', 'Série de jours': 'Day streak', 'Rappel du matin': 'Morning reminder', 'Équipe': 'Team',
+  'Indisponibles sur ce navigateur': 'Not available in this browser', 'Bloquées par le navigateur': 'Blocked by the browser', 'Notifications bloquées par le navigateur': 'Notifications blocked by the browser', 'Notifications non autorisées': 'Notifications not allowed', 'Notifications activées': 'Notifications on'
 };
 window.NP_EN_RX = [
   ['(\\d+) rappels vous attendent, (.+)\\. On s\'y met \\?', '$1 callbacks are waiting for you, $2. Shall we?'],

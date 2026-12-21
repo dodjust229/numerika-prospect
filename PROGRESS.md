@@ -252,3 +252,11 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Barre de feu à la place de la jauge d'objectif (accueil et Aujourd'hui) : flammes et braises, flamme de tête, brillance quand l'objectif est atteint. Badge de série à côté de l'objectif.
 - Série = jours d'affilée avec l'objectif du jour atteint (aujourd'hui compte une fois atteint).
 - Cache sw v31, ?v=31. Tests : v24 10/10, gate 16/16, v23 22/22, anciens tests OK.
+
+## v25 (21 déc. 2026) · Notifications push façon Duolingo (demande de Kevin)
+- Serveur : Web Push (chiffrement aes128gcm, signature VAPID). Les clés VAPID sont créées par le Worker au premier besoin et restent dans D1 (app_config) ; personne ne les manipule, rien dans le dépôt.
+- Tâche planifiée toutes les 5 min (cron */5 * * * *). Heure locale de l'appareil ; rien entre 21 h 30 et 7 h.
+- Types : rappels de fiches arrivés (regroupés), RDV du jour (dès 7 h 30) et 1 h avant, palier franchi (si l'app n'est pas ouverte), rappel du matin à l'heure habituelle du premier appel (médiane des 4 dernières semaines, 9 h par défaut, jours habituels seulement), série en danger le soir (18 h 30), équipe pour l'admin (RDV, qualifié, client, paiement d'un commercial). Messages variés selon le jour. Au plus 3 d'encouragement par jour (matin, série, palier).
+- Réglages › Notifications : interrupteur principal + un par type (Équipe seulement pour l'admin). Déconnexion = désabonnement de l'appareil.
+- Migration 006 (push_subs, notif_log, app_config, users.notif), signet D1 pris avant. Cache sw v32.
+- Tests : t25 23/23 (chiffrement déchiffré comme un téléphone, signature VAPID, scénario complet), v25 7/7, tous les anciens tests OK.

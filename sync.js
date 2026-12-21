@@ -185,7 +185,7 @@
   async function wipeLocal(backup) {
     if (backup) { try { await exportBackup(); } catch (e) {} }
     await idb(['prospects', 'calls', 'outbox', 'meta'], 'readwrite', t => { ['prospects', 'calls', 'outbox', 'meta'].forEach(s => t.objectStore(s).clear()); });
-    try { ['np-view', 'np-call', LK, LKP].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    try { ['np-view', 'np-call', LK, LKP, 'np-push-day', 'np-boot-last'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
     st.pending = 0; st.needsChoice = null;
     await loadAll(); S.openId = null;
   }
@@ -533,6 +533,58 @@
     hiddenAt = 0;
   });
 
+  /* ---------- Notifications (envoyées par le serveur, même app fermée) ---------- */
+  const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const NOTIF_KINDS = [['cb', 'Rappels de fiches'], ['rdv', 'Rendez-vous'], ['tier', 'Paliers'], ['streak', 'Série de jours'], ['morn', 'Rappel du matin'], ['team', 'Équipe']];
+  st.push = { on: false, prefs: null };
+  const swReg = async () => (await navigator.serviceWorker.getRegistration()) || navigator.serviceWorker.register('sw.js');
+  async function pushState() {
+    if (!pushOk() || !st.session) return;
+    try {
+      const r = await navigator.serviceWorker.getRegistration(), s = r && await r.pushManager.getSubscription();
+      st.push.on = !!s && Notification.permission === 'granted';
+      if (!st.push.on) return;
+      let day = ''; try { day = localStorage.getItem('np-push-day') || ''; } catch (e) {}
+      const today = new Date().toISOString().slice(0, 10);
+      const d = day === today ? await call('/api/push/prefs', null, 'GET') : await call('/api/push/sub', { sub: s.toJSON(), tz: -new Date().getTimezoneOffset() });
+      st.push.prefs = d.prefs; try { localStorage.setItem('np-push-day', today); } catch (e) {}
+    } catch (e) {}
+  }
+  async function pushOn() {
+    if (!pushOk()) return false;
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast(perm === 'denied' ? 'Notifications bloquées par le navigateur' : 'Notifications non autorisées'); return false; }
+    try {
+      const r = await swReg(); await navigator.serviceWorker.ready;
+      const { key } = await call('/api/push/key', null, 'GET');
+      let s = await r.pushManager.getSubscription();
+      if (!s) s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64d(key) });
+      const d = await call('/api/push/sub', { sub: s.toJSON(), tz: -new Date().getTimezoneOffset() });
+      st.push = { on: true, prefs: d.prefs }; try { localStorage.setItem('np-push-day', new Date().toISOString().slice(0, 10)); } catch (e) {}
+      try { await r.showNotification('Pulse Work', { body: 'Notifications activées', icon: 'icons/pw-icon-192.png', badge: 'icons/pw-badge-96.png', tag: 'hello' }); } catch (e) {}
+      return true;
+    } catch (e) { toast(e.code === 'net' ? 'Hors ligne' : (e.message || 'Notifications indisponibles')); return false; }
+  }
+  async function pushOff() {
+    try {
+      const r = pushOk() && await navigator.serviceWorker.getRegistration(), s = r && await r.pushManager.getSubscription();
+      if (s) { try { await call('/api/push/unsub', { endpoint: s.endpoint }); } catch (e) {} await s.unsubscribe().catch(() => {}); }
+    } catch (e) {}
+    st.push = { on: false, prefs: null }; try { localStorage.removeItem('np-push-day'); } catch (e) {}
+  }
+  function notifs() {
+    if (!api() || !st.session) return '';
+    const admin = st.session.user && st.session.user.role === 'admin', p = st.push.prefs || {};
+    const denied = pushOk() && Notification.permission === 'denied';
+    return `<h2>Notifications</h2>
+      <div class="card set-card">
+        ${!pushOk() ? `<div class="set-row static">${IC('bell')}<span><b>Notifications</b><small>Indisponibles sur ce navigateur</small></span></div>`
+        : denied ? `<div class="set-row static">${IC('bell')}<span><b>Notifications</b><small>Bloquées par le navigateur</small></span></div>`
+        : `<label class="set-row toggle">${IC('bell')}<span><b>Notifications</b></span><input type="checkbox" id="pushTog" ${st.push.on ? 'checked' : ''}></label>
+        ${st.push.on ? NOTIF_KINDS.filter(([k]) => k !== 'team' || admin).map(([k, t]) => `<label class="set-row toggle sub"><span><b>${t}</b></span><input type="checkbox" class="pushK" data-k="${k}" ${p[k] !== false ? 'checked' : ''}></label>`).join('') : ''}`}
+      </div>`;
+  }
+
   /* ---------- Ouvrir le PC avec le téléphone (QR code) ---------- */
   let qrRun = 0;
   function loadQrLib() {
@@ -658,6 +710,7 @@
     if (await countPending()) await syncNow(false);
     const left = await countPending();
     if (left && !confirm(`${left} modification${left > 1 ? 's' : ''} pas encore envoyée${left > 1 ? 's' : ''}. Une sauvegarde sera téléchargée avant de vider l'appareil. Continuer ?`)) return;
+    await pushOff();
     try { await call('/api/logout', {}); } catch (e) {}
     saveSession(null); st.me = null; st.lastErr = '';
     await wipeLocal(left > 0); hideLock();
@@ -712,6 +765,11 @@
       </div>`;
   }
   function bindSettings() {
+    const pt = document.getElementById('pushTog');
+    if (pt) pt.onchange = async () => { pt.disabled = true; try { if (pt.checked) { if (!(await pushOn())) pt.checked = false; } else await pushOff(); } finally { pt.disabled = false; } refreshUi(); };
+    document.querySelectorAll('.pushK').forEach(c => c.onchange = async () => {
+      try { const d = await call('/api/push/prefs', { prefs: { [c.dataset.k]: c.checked } }); st.push.prefs = d.prefs; } catch (e) { c.checked = !c.checked; toast(e.code === 'net' ? 'Hors ligne' : e.message); }
+    });
     const lt = document.getElementById('lockTog');
     if (lt) lt.onchange = async () => { lt.disabled = true; try { if (lt.checked) { if (!(await lockOn())) lt.checked = false; } else lockOff(); } finally { lt.disabled = false; } refreshUi(); };
     const t = document.getElementById('twoStep');
@@ -737,7 +795,7 @@
   function start() {
     countPending().then(refreshUi);
     if (!st.session) { openInfo(); return; }
-    bindTriggers(); syncNow(false); loadMe().then(refreshUi);
+    bindTriggers(); syncNow(false); loadMe().then(refreshUi); pushState().then(refreshUi);
   }
   const actions = {
     authopen: () => openLogin(),
@@ -771,7 +829,7 @@
 
   if (lockCfg()) showLock(); // ouverture de l'app : verrouillée avant tout affichage
   window.NPSync = {
-    tracked, entry, start, schedule, card, privacy, bindSettings, homeLine, status, actions,
+    tracked, entry, start, schedule, card, privacy, notifs, bindSettings, homeLine, status, actions,
     get signedIn() { return !!st.session; },
     get locked() { return locked; },
     get isAdmin() { return !!(st.session && st.session.user && st.session.user.role === 'admin'); },

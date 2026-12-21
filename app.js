@@ -880,6 +880,7 @@ function viewSettings() {
     ${isAdmin() ? teamCard() : ''}
     ${catalogCard()}
     ${waCard()}
+    ${window.NPSync ? NPSync.notifs() : ''}
     ${window.NPSync ? NPSync.privacy() : ''}
     <h2>Mon profil</h2>
     <div class="card sec-actions">
@@ -887,7 +888,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v24</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v25</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -917,7 +918,7 @@ function viewData() {
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v24 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v25 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -1932,6 +1933,8 @@ function openTeamPass(id, email) {
     else if (last.open && byId(last.open)) openProspect(last.open);
   }
   if ('serviceWorker' in navigator) {
+    // Appui sur une notification : l'app déjà ouverte va à l'écran concerné.
+    navigator.serviceWorker.addEventListener('message', e => { const t = e.data && typeof e.data.goto === 'string' ? e.data.goto.replace('#', '') : ''; if (TABS.includes(t) && !isLocked()) { S.tab = t; history.pushState({ tab: t }, '', '#' + t); render(); window.scrollTo(0, 0); } });
     // Une nouvelle version prend la main : on recharge une fois pour l'afficher tout de suite.
     let reloaded = false; const hadCtrl = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded && $('#sheet').classList.contains('hidden')) { reloaded = true; location.reload(); } });

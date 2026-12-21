@@ -609,3 +609,6 @@ body.app-locked{overflow:hidden}
 .h-goal-top .streak{margin-left:auto;margin-right:10px;display:inline-flex;align-items:center;gap:3px;font-style:normal;font-weight:800;color:#ffcf8f;font-size:13px}
 .h-goal-top .streak .ic{width:15px;height:15px;color:#ff9b3d;filter:drop-shadow(0 0 5px rgba(255,120,30,.7))}
 @media (prefers-reduced-motion:reduce){.fb-fill::after,.fb-tongues,.fb-embers,.firebar.full .fb-fill,.bm-chip.hot .ic{animation:none}}
+/* v25 · Réglages › Notifications : types en retrait sous l'interrupteur principal */
+.set-row.toggle.sub{padding-left:50px}
+.set-row.toggle.sub b{font-weight:600;font-size:14px}

@@ -670,7 +670,215 @@ async function sessions(req, env, user) {
   return json(req, env, 200, { sessions: results.map(s => ({ id: s.token_hash.slice(0, 16), device: s.device || '', createdAt: s.created_at, lastSeen: s.last_seen || 0, current: s.token_hash === user.tokenHash })) });
 }
 
+/* ---------- Notifications push (Web Push, RFC 8291 + VAPID) ----------
+   Les clés VAPID sont créées par le serveur lui-même au premier besoin et restent dans la base : personne ne les manipule. */
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com|android\.googleapis\.com)$/;
+const NOTIF_KINDS = ['cb', 'rdv', 'tier', 'streak', 'morn', 'team'];
+const CLOSED_ST = ['client', 'paye', 'equipe', 'pasinteresse', 'invalide'];
+const GOAL_STEPS = [20, 50, 80, 100, 110];
+const catU8 = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+async function hmac(key, data) { const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); return new Uint8Array(await crypto.subtle.sign('HMAC', k, data)); }
+let vapidCache = null;
+async function vapid(env) {
+  if (vapidCache) return vapidCache;
+  let row = await env.DB.prepare("SELECT v FROM app_config WHERE k = 'vapid'").first('v');
+  if (!row) {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const v = JSON.stringify({ priv: await crypto.subtle.exportKey('jwk', kp.privateKey), pub: b64u(await crypto.subtle.exportKey('raw', kp.publicKey)) });
+    await env.DB.prepare("INSERT OR IGNORE INTO app_config (k, v) VALUES ('vapid', ?)").bind(v).run();
+    row = await env.DB.prepare("SELECT v FROM app_config WHERE k = 'vapid'").first('v');
+  }
+  const c = JSON.parse(row);
+  vapidCache = { pub: c.pub, key: await crypto.subtle.importKey('jwk', c.priv, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) };
+  return vapidCache;
+}
+async function vapidAuth(env, endpoint) {
+  const v = await vapid(env), aud = new URL(endpoint).origin;
+  const h = b64u(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))), p = b64u(enc.encode(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'https://numerika-prospect.onrender.com' })));
+  const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, v.key, enc.encode(h + '.' + p));
+  return `vapid t=${h}.${p}.${b64u(sig)}, k=${v.pub}`;
+}
+// Chiffrement aes128gcm du message pour l'appareil (seul lui peut le lire).
+async function pushEncrypt(sub, payload) {
+  const ua = fromB64u(sub.p256dh), authSecret = fromB64u(sub.auth);
+  const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const asPub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+  const uaKey = await crypto.subtle.importKey('raw', ua, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, kp.privateKey, 256));
+  const prkKey = await hmac(authSecret, shared);
+  const ikm = await hmac(prkKey, catU8(enc.encode('WebPush: info\0'), ua, asPub, new Uint8Array([1])));
+  const salt = crypto.getRandomValues(new Uint8Array(16)), prk = await hmac(salt, ikm);
+  const cek = (await hmac(prk, catU8(enc.encode('Content-Encoding: aes128gcm\0'), new Uint8Array([1])))).slice(0, 16);
+  const nonce = (await hmac(prk, catU8(enc.encode('Content-Encoding: nonce\0'), new Uint8Array([1])))).slice(0, 12);
+  const k = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt']);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, k, catU8(enc.encode(payload), new Uint8Array([2]))));
+  const head = new Uint8Array(21); head.set(salt); new DataView(head.buffer).setUint32(16, 4096); head[20] = 65;
+  return catU8(head, asPub, ct);
+}
+let pushSink = null; // tests en local : PUSH_DEV=1 garde les messages au lieu de les envoyer
+async function pushTo(env, sub, msg) {
+  if (env.PUSH_DEV === '1') { (pushSink = pushSink || []).push({ user: sub.user_id, ...msg }); return true; }
+  try {
+    const body = await pushEncrypt(sub, JSON.stringify(msg));
+    const r = await fetch(sub.endpoint, { method: 'POST', headers: { Authorization: await vapidAuth(env, sub.endpoint), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '14400', Urgency: msg.urgent ? 'high' : 'normal' }, body });
+    if (r.status === 404 || r.status === 410) { await env.DB.prepare('DELETE FROM push_subs WHERE id = ?').bind(sub.id).run(); return false; }
+    if (!r.ok) { await env.DB.prepare('UPDATE push_subs SET fails = fails + 1 WHERE id = ?').bind(sub.id).run(); console.error('push', r.status); return false; }
+    await env.DB.prepare('UPDATE push_subs SET last_ok = ?, fails = 0 WHERE id = ?').bind(Date.now(), sub.id).run();
+    return true;
+  } catch (e) { console.error('push', e.message); return false; }
+}
+const notifPrefs = u => { let p = {}; try { p = JSON.parse(u.notif || '{}') || {}; } catch (e) {} return Object.fromEntries(NOTIF_KINDS.map(k => [k, p[k] !== false])); };
+async function pushKey(req, env) { return json(req, env, 200, { key: (await vapid(env)).pub }); }
+async function pushSub(req, env, user) {
+  const b = await readBody(req), s = b.sub || {};
+  let u; try { u = new URL(String(s.endpoint || '')); } catch (e) { return err(req, env, 400, 'push_bad', 'Abonnement invalide.'); }
+  if (u.protocol !== 'https:' || !PUSH_HOSTS.test(u.hostname) || String(s.endpoint).length > 800 || !okB64u(s.keys && s.keys.p256dh, 120) || !okB64u(s.keys && s.keys.auth, 40)) return err(req, env, 400, 'push_bad', 'Abonnement invalide.');
+  const tz = Math.max(-720, Math.min(840, Math.round(+b.tz || 60))), id = await sha256(s.endpoint);
+  await env.DB.prepare(`INSERT INTO push_subs (id, user_id, endpoint, p256dh, auth, tz, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, tz = excluded.tz, fails = 0`).bind(id, user.id, s.endpoint, s.keys.p256dh, s.keys.auth, tz, Date.now()).run();
+  return json(req, env, 200, { ok: true, prefs: notifPrefs(user) });
+}
+async function pushUnsub(req, env, user) {
+  const b = await readBody(req);
+  if (b.endpoint) await env.DB.prepare('DELETE FROM push_subs WHERE id = ? AND user_id = ?').bind(await sha256(String(b.endpoint)), user.id).run();
+  return json(req, env, 200, { ok: true });
+}
+async function pushPrefs(req, env, user) {
+  if (req.method === 'GET') { const u = await env.DB.prepare('SELECT notif FROM users WHERE id = ?').bind(user.id).first(); return json(req, env, 200, { prefs: notifPrefs(u || {}) }); }
+  const b = await readBody(req), cur = notifPrefs(await env.DB.prepare('SELECT notif FROM users WHERE id = ?').bind(user.id).first() || {});
+  for (const k of NOTIF_KINDS) if (typeof (b.prefs || {})[k] === 'boolean') cur[k] = b.prefs[k];
+  await env.DB.prepare('UPDATE users SET notif = ? WHERE id = ?').bind(JSON.stringify(cur), user.id).run();
+  return json(req, env, 200, { prefs: cur });
+}
+
+/* Ce qu'on envoie, et quand. Heure locale de l'appareil ; rien entre 21 h 30 et 7 h. */
+const pick = (arr, seed) => arr[Math.abs(seed) % arr.length];
+const daySeed = d => Math.floor(Date.parse(d + 'T00:00:00Z') / 864e5);
+const hm = s => +s.slice(11, 13) * 60 + +s.slice(14, 16);
+const fmtH = s => { const h = +s.slice(11, 13), m = s.slice(14, 16); return m === '00' ? `${h} h` : `${h} h ${m}`; };
+const minusMin = (iso, min) => new Date(Date.parse(iso + ':00Z') - min * 6e4).toISOString().slice(0, 16);
+const MSG = {
+  morn: [
+    (n, g, s) => [`${n ? n + ', o' : 'O'}n démarre ?`, `Objectif du jour : ${g} appels. Le premier est le plus dur.`],
+    (n, g, s) => [s > 1 ? `Série de ${s} jours en jeu` : 'Les appels du jour t\'attendent', `${g} appels aujourd'hui${s > 1 ? ' pour passer à ' + (s + 1) + ' jours' : ''}.`],
+    (n, g) => ['Ton prochain client est dans la liste', `On vise ${g} appels. Premier appel maintenant ?`],
+    (n, g) => [`Bonjour${n ? ' ' + n : ''}`, `${g} appels, et la journée est gagnée.`],
+    (n, g, s) => ['Le téléphone chauffe déjà ?', s ? `Ta flamme est à ${s} jour${s > 1 ? 's' : ''}. On l'entretient.` : `Objectif ${g}. Allume la flamme.`]
+  ],
+  streak: [
+    (left, s) => [`Ta série de ${s} jours est en danger`, `Plus que ${left} appel${left > 1 ? 's' : ''} pour la garder.`],
+    (left, s) => [`${left} appel${left > 1 ? 's' : ''} pour sauver ta flamme`, `${s} jour${s > 1 ? 's' : ''} d'affilée. Ce serait dommage de s'arrêter là.`],
+    (left, s) => ['La flamme faiblit', `Encore ${left} appel${left > 1 ? 's' : ''} et la série passe à ${s + 1} jours.`],
+    (left, s) => [`Série de ${s} jours : dernier appel ?`, `Il en manque ${left} avant ce soir.`]
+  ],
+  tier: [
+    g => [`Palier ${g} franchi`, 'La barre de feu monte. Continue sur ta lancée.'],
+    g => [`${g} appels aujourd'hui`, 'Peu de gens tiennent ce rythme. Bravo.'],
+    g => [`Palier ${g} atteint`, g >= 100 ? 'Journée hors norme.' : 'Prochain palier en vue.']
+  ]
+};
+async function pushTick(env, nowMs = Date.now()) {
+  const { results: subs } = await env.DB.prepare('SELECT * FROM push_subs WHERE fails < 20').all();
+  if (!subs.length) return { users: 0, sent: 0 };
+  const byUser = new Map(); for (const s of subs) { if (!byUser.has(s.user_id)) byUser.set(s.user_id, []); byUser.get(s.user_id).push(s); }
+  let sent = 0;
+  const { results: users } = await env.DB.prepare(`SELECT u.id, u.role, u.notif, u.disabled, (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS seen FROM users u`).all();
+  const uById = new Map(users.map(u => [u.id, u]));
+  for (const [uid, list] of byUser) {
+    const u = uById.get(uid); if (!u || u.disabled) continue;
+    const prefs = notifPrefs(u), tz = list[0].tz;
+    const now = new Date(nowMs + tz * 6e4).toISOString().slice(0, 16), day = now.slice(0, 10), min = hm(now);
+    if (min < 7 * 60 || min >= 21 * 60 + 30) continue; // la nuit : rien
+    const { results: recs } = await env.DB.prepare("SELECT kind, id, data FROM records WHERE user_id = ? AND deleted = 0 AND (kind IN ('p','m') OR (kind = 'c' AND u > ?))").bind(uid, nowMs - 62 * 864e5).all();
+    const P = [], C = [], M = {};
+    for (const r of recs) { let d; try { d = JSON.parse(r.data); } catch (e) { continue; } if (!d) continue; if (r.kind === 'p') P.push(d); else if (r.kind === 'c') C.push(d); else M[r.id] = d.value; }
+    const name = typeof M.userName === 'string' ? M.userName.split(' ')[0] : '';
+    const snap = n => GOAL_STEPS.reduce((b, g) => Math.abs(g - n) < Math.abs(b - n) ? g : b, 20);
+    const goalFor = d => snap(+((M.goalHist || {})[d] || M.dailyGoal || 20));
+    const perDay = {}; for (const c of C) if (c && c.at && c.outcome !== 'note' && c.outcome !== 'statut') { const k = c.at.slice(0, 10); perDay[k] = (perDay[k] || 0) + 1; }
+    const prevDay = (d, n = 1) => new Date(Date.parse(d + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10);
+    let streak = 0; for (let d = prevDay(day), i = 0; i < 60 && (perDay[d] || 0) >= goalFor(d); i++, d = prevDay(d)) streak++;
+    const today = perDay[day] || 0, goal = goalFor(day);
+    const { results: logRows } = await env.DB.prepare('SELECT k, capped FROM notif_log WHERE user_id = ? AND day = ?').bind(uid, day).all();
+    const done = new Set(logRows.map(r => r.k)); let capUsed = logRows.filter(r => r.capped).length;
+    const isDone = async k => done.has(k) || !!(await env.DB.prepare('SELECT 1 FROM notif_log WHERE user_id = ? AND k = ?').bind(uid, k).first());
+    const log = (k, capped) => { done.add(k); return env.DB.prepare('INSERT OR IGNORE INTO notif_log (user_id, k, day, capped, at) VALUES (?, ?, ?, ?, ?)').bind(uid, k, day, capped ? 1 : 0, nowMs); };
+    const send = async msg => { let okAny = false; for (const s of list) if (await pushTo(env, s, msg)) okAny = true; if (okAny) sent++; return okAny; };
+    const inApp = u.seen && nowMs - u.seen < 3 * 6e4;
+    const writes = [];
+    // 1. Rappels de fiches arrivés à l'heure (regroupés s'il y en a plusieurs)
+    if (prefs.cb) {
+      const due = [];
+      for (const p of P) if (p.nextAt && p.nextType !== 'rdv' && !CLOSED_ST.includes(p.status) && p.nextAt <= now && p.nextAt >= minusMin(now, 24 * 60)) { const k = `cb:${p.id}:${p.nextAt}`; if (!(await isDone(k))) due.push([p, k]); }
+      if (due.length) {
+        const nm = p => p.name || 'une fiche';
+        await send(due.length === 1 ? { title: `Rappel : ${nm(due[0][0])}`, body: pick(['C\'est l\'heure de rappeler.', 'Le moment prévu est arrivé.', 'À rappeler maintenant.'], daySeed(day) + hm(now)), tag: 'cb', url: '#today', kind: 'cb' }
+          : { title: `${due.length} rappels à faire`, body: due.slice(0, 3).map(x => nm(x[0])).join(', ') + (due.length > 3 ? '…' : ''), tag: 'cb', url: '#today', kind: 'cb' });
+        due.forEach(x => writes.push(log(x[1], 0)));
+      }
+    }
+    // 2. RDV : le matin du jour (à partir de 7 h 30) et 1 h avant
+    if (prefs.rdv) {
+      const rdvs = P.filter(p => p.nextType === 'rdv' && p.nextAt && !CLOSED_ST.includes(p.status) && p.nextAt.slice(0, 10) === day).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
+      const later = rdvs.filter(p => p.nextAt > now);
+      if (later.length && min >= 7 * 60 + 30 && min < 12 * 60 && !(await isDone('rdvm:' + day))) {
+        await send({ title: later.length > 1 ? `${later.length} RDV aujourd'hui` : 'RDV aujourd\'hui', body: later.slice(0, 3).map(p => `${p.name || 'RDV'} à ${fmtH(p.nextAt)}`).join(' · '), tag: 'rdvm', url: '#today', kind: 'rdv' });
+        writes.push(log('rdvm:' + day, 0));
+      }
+      for (const p of later) {
+        const diff = hm(p.nextAt) - min, k = `rdvh:${p.id}:${p.nextAt}`;
+        if (diff > 0 && diff <= 65 && !(await isDone(k))) { await send({ title: 'RDV dans 1 h', body: `${p.name || 'Rendez-vous'} à ${fmtH(p.nextAt)}${p.place ? ' · ' + p.place : ''}`, tag: 'rdvh-' + p.id, url: '#today', kind: 'rdv', urgent: true }); writes.push(log(k, 0)); }
+      }
+    }
+    // 3. Palier franchi (si l'app n'est pas ouverte : sinon la barre de feu le montre déjà)
+    if (prefs.tier) {
+      const g = [...GOAL_STEPS].reverse().find(x => today >= x);
+      if (g && !(await isDone(`tier:${day}:${g}`))) {
+        if (!inApp && capUsed < 3) { await send({ title: pick(MSG.tier, daySeed(day))(g)[0], body: pick(MSG.tier, daySeed(day))(g)[1], tag: 'tier', url: '#home', kind: 'tier' }); capUsed++; writes.push(log(`tier:${day}:${g}`, 1)); }
+        else writes.push(log(`tier:${day}:${g}`, 0));
+      }
+    }
+    // 4. Rappel du matin, à l'heure où les appels commencent d'habitude
+    if (prefs.morn && today === 0 && capUsed < 3 && !(await isDone('morn:' + day))) {
+      const firsts = {}; for (const c of C) if (c && c.at && c.outcome !== 'note' && c.outcome !== 'statut') { const k = c.at.slice(0, 10); if (k >= prevDay(day, 28) && k < day) { const m = hm(c.at); if (firsts[k] == null || m < firsts[k]) firsts[k] = m; } }
+      const fm = Object.values(firsts).sort((a, b) => a - b), start = fm.length >= 3 ? fm[Math.floor(fm.length / 2)] : 9 * 60;
+      // Jour habituel : avec au moins 2 semaines d'historique, seulement les jours de la semaine où il y a eu des appels ; sinon tous sauf le dimanche.
+      const wd = new Date(day + 'T12:00:00Z').getUTCDay(), keys = Object.keys(firsts).sort(), long = keys.length && keys[0] <= prevDay(day, 14);
+      const usual = long ? keys.some(k => new Date(k + 'T12:00:00Z').getUTCDay() === wd) : wd !== 0;
+      if (usual && min >= Math.max(7 * 60, start - 10) && min < start + 90) {
+        const m = pick(MSG.morn, daySeed(day))(name, goal, streak);
+        await send({ title: m[0], body: m[1], tag: 'morn', url: '#today', kind: 'morn' }); capUsed++; writes.push(log('morn:' + day, 1));
+      }
+    }
+    // 5. Série en danger, le soir
+    if (prefs.streak && streak >= 1 && today < goal && min >= 18 * 60 + 30 && capUsed < 3 && !(await isDone('streak:' + day))) {
+      const m = pick(MSG.streak, daySeed(day))(goal - today, streak);
+      await send({ title: m[0], body: m[1], tag: 'streak', url: '#today', kind: 'streak' }); capUsed++; writes.push(log('streak:' + day, 1));
+    }
+    // 6. Équipe (administrateur) : RDV, qualifiés et clients des commerciaux
+    if (u.role === 'admin' && prefs.team) {
+      const { results: ev } = await env.DB.prepare(`SELECT r.user_id, r.id, r.data, (SELECT data FROM records m WHERE m.user_id = r.user_id AND m.kind = 'm' AND m.id = 'userName') AS nm, (SELECT email FROM users x WHERE x.id = r.user_id) AS em
+        FROM records r WHERE r.kind = 'c' AND r.deleted = 0 AND r.user_id <> ? AND r.u > ?`).bind(uid, nowMs - 45 * 6e4).all();
+      let teamN = 0;
+      for (const r of ev) {
+        let c; try { c = JSON.parse(r.data); } catch (e) { continue; }
+        if (!c || !['rdv', 'qualifie', 'client', 'paye'].includes(c.outcome)) continue;
+        const k = `team:${r.user_id}:${r.id}`; if (await isDone(k) || teamN >= 4) continue;
+        let who = ''; try { who = (JSON.parse(r.nm || 'null') || {}).value || ''; } catch (e) {} who = who || (r.em || '').split('@')[0];
+        const pr = await env.DB.prepare("SELECT data FROM records WHERE user_id = ? AND kind = 'p' AND id = ?").bind(r.user_id, c.prospectId || '').first('data');
+        let pn = ''; try { pn = (JSON.parse(pr || 'null') || {}).name || ''; } catch (e) {}
+        const what = { rdv: 'RDV pris', qualifie: 'prospect qualifié', client: 'client signé', paye: 'paiement reçu' }[c.outcome];
+        await send({ title: `${who} : ${what}`, body: pn || 'Voir dans Scoring', tag: 'team-' + r.id, url: '#stats', kind: 'team' }); teamN++; writes.push(log(k, 0));
+      }
+    }
+    if (writes.length) await env.DB.batch(writes);
+  }
+  await env.DB.prepare('DELETE FROM notif_log WHERE at < ?').bind(nowMs - 21 * 864e5).run();
+  return { users: byUser.size, sent };
+}
+
 export default {
+  async scheduled(ev, env, ctx) { ctx.waitUntil(pushTick(env).catch(e => console.error('tick', e.message))); },
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req, env) });
@@ -683,6 +891,8 @@ export default {
         return json(req, env, 200, { signupOpen: n === 0, mail: mailOn(env), mailReady: await mailReady(env), traffic: !!env.TOMTOM_API_KEY, trafficReady: tr, ...(env.TOMTOM_API_KEY && !tr ? { trafficStatus: tomStatus } : {}) });
       }
       if (p === '/api/dev/mail' && env.MAIL_DEV === '1') return json(req, env, 200, devMail || {});
+      if (p === '/api/dev/push' && env.PUSH_DEV === '1') { const s = pushSink || []; pushSink = null; return json(req, env, 200, { sink: s }); }
+      if (p === '/api/dev/tick' && env.PUSH_DEV === '1') return json(req, env, 200, await pushTick(env, +url.searchParams.get('now') || Date.now()));
       const tm = req.method === 'GET' && /^\/api\/traffic\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})\.png$/.exec(p);
       if (tm) return await traffic(req, env, ctx, tm);
       if (post && p === '/api/signup') return await signup(req, env);
@@ -702,6 +912,10 @@ export default {
       if (p === '/api/passkeys' && req.method === 'GET') return await pkList(req, env, user);
       if (post && p === '/api/passkeys/delete') return await pkDelete(req, env, user);
       if (post && p === '/api/unlock') return await unlock(req, env, user);
+      if (p === '/api/push/key' && req.method === 'GET') return await pushKey(req, env);
+      if (post && p === '/api/push/sub') return await pushSub(req, env, user);
+      if (post && p === '/api/push/unsub') return await pushUnsub(req, env, user);
+      if (p === '/api/push/prefs') return await pushPrefs(req, env, user);
       if (p === '/api/qr/info' && req.method === 'GET') return await qrInfo(req, env, url);
       if (post && p === '/api/qr/decide') return await qrDecide(req, env, user);
       if (p.startsWith('/api/admin/')) {
@@ -758,6 +972,8 @@ export default {
           env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM devices WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM passkeys WHERE user_id = ?').bind(user.id),
+          env.DB.prepare('DELETE FROM push_subs WHERE user_id = ?').bind(user.id),
+          env.DB.prepare('DELETE FROM notif_log WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(user.email),
           env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id)
         ]);
