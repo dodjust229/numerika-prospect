@@ -119,7 +119,9 @@ window.NP_EN = {
   // v23 · sécurité
   'Verrouillage par empreinte': 'Fingerprint lock', 'Verrouillage automatique': 'Auto-lock', 'Immédiatement': 'Immediately', 'Après 1 minute': 'After 1 minute', 'Après 5 minutes': 'After 5 minutes', 'Après 30 minutes': 'After 30 minutes',
   'Connexion par empreinte': 'Fingerprint sign-in', 'Me déconnecter': 'Sign out', 'Me déconnecter de tous les appareils': 'Sign out of all devices', 'Utiliser le mot de passe': 'Use password', 'Déverrouiller': 'Unlock', 'Empreinte': 'Fingerprint',
-  'Empreinte non reconnue': 'Fingerprint not recognized', 'Verrouillage activé': 'Lock turned on', 'Données de cet appareil': 'Data on this device', 'Données de cet appareil à valider': 'Data on this device to confirm', 'Réessayer': 'Retry', 'Mot de passe incorrect.': 'Wrong password.'
+  'Empreinte non reconnue': 'Fingerprint not recognized', 'Verrouillage activé': 'Lock turned on', 'Données de cet appareil': 'Data on this device', 'Données de cet appareil à valider': 'Data on this device to confirm', 'Réessayer': 'Retry', 'Mot de passe incorrect.': 'Wrong password.',
+  // v24 · ouverture et feu
+  'jours de feu': 'days on fire', 'jour de feu': 'day on fire', 'appels hier': 'calls yesterday', 'RDV en 7 jours': 'meetings in 7 days'
 };
 window.NP_EN_RX = [
   ['(\\d+) rappels vous attendent, (.+)\\. On s\'y met \\?', '$1 callbacks are waiting for you, $2. Shall we?'],
@@ -132,7 +134,7 @@ window.NP_EN_RX = [
   ['Bonsoir(, .+)?\\. On prépare les appels de demain \\?', 'Good evening$1. Shall we prep tomorrow\'s calls?'],
   ['(\\d+) rendez-vous à venir', '$1 upcoming meeting(s)'], ['(\\d+) prospects? pas encore appelés?', '$1 prospect(s) not called yet'], ['objectif (\\d+)', 'goal $1'], ['(\\d+) en retard', '$1 overdue'], ['(\\d+) appels?', '$1 call(s)'], ['(\\d+) prospects?', '$1 prospect(s)'], ['(\\d+) rendez-vous', '$1 meeting(s)'],
   ['(.+) · (\\d+)', null], ['Fiche n°(\\d+)', 'Record no. $1'], ['Synchronisé il y a (\\d+) min', 'Synced $1 min ago'], ['Synchronisé il y a (\\d+) h', 'Synced $1 h ago'], ['Synchronisé à l\'instant', 'Synced just now'],
-  ['(\\d+) modifications? à envoyer', '$1 change(s) to send'], ['(\\d+) modifications? en attente', '$1 change(s) waiting'], ['Aujourd\'hui (.+)', 'Today $1'], ['Hier (.+)', 'Yesterday $1'], ['Demain (.+)', 'Tomorrow $1'],
+  ['(\\d+) modifications? à envoyer', '$1 change(s) to send'], ['(\\d+) modifications? en attente', '$1 change(s) waiting'], ['(\\d+) jours de feu d\'affilée(, .+)?\\.', '$1 days on fire in a row$2.'], ['Hier : (\\d+) appels\\. Palier (\\d+) franchi\\.', 'Yesterday: $1 calls. Level $2 reached.'], ['(\\d+) rendez-vous décrochés? en 7 jours(, .+)?\\.', '$1 meeting(s) booked in 7 days$2.'], ['(\\d+) clients? signés? ce mois-ci\\.', '$1 client(s) signed this month.'], ['(\\d+) appels passés depuis le début(, .+)?\\.', '$1 calls made since day one$2.'], ['Objectif du jour atteint(, .+)?\\. Chaque appel en plus compte\\.', 'Daily goal reached$1. Every extra call counts.'], ['Déjà (\\d+) appels\\. Plus que (\\d+) pour l\'objectif\\.', '$1 calls already. $2 more to reach the goal.'], ['Objectif du jour : (\\d+) appels\\. On y va(, .+)? \\?', 'Daily goal: $1 calls. Ready$2?'], ['Série lancée(, .+)?\\. Demain, on la double\\.', 'Streak started$1. Tomorrow, double it.'], ['Aujourd\'hui (.+)', 'Today $1'], ['Hier (.+)', 'Yesterday $1'], ['Demain (.+)', 'Tomorrow $1'],
   ['Où en sont tes (\\d+) prospects', 'Where your $1 prospects stand'], ['(\\d+) à traiter', '$1 to handle'], ['Zone : (.+)', 'Area: $1'],
   ['Résultats (.+) · touche un chiffre pour voir la liste', 'Results $1 · tap a figure to see the list'], ['Bonjour · (.+)', 'Hello · $1'],
   ['(\\d+) / (\\d+) appels aujourd\'hui', '$1 / $2 calls today'], ['(\\d+) clients convertis', '$1 clients won'], ['(\\d+) clients payés', '$1 clients paid'], ['(\\d+) prospects chauds', '$1 hot prospects'], ['(\\d+) refusés', '$1 declined']

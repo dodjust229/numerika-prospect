@@ -245,3 +245,10 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Plus aucun « synchroniser » à l'écran : une ligne n'apparaît que s'il reste des modifications en attente ou une erreur.
 - Serveur déployé en « contenu seul » (variables gardées), signet D1 pris avant. Cache sw v30, ?v=30.
 - Tests : v23 22/22 (verrouillage), v21 18/18, v20 34/34, v19 9/9, v18 33/33, map 22/22, v17 22/22, gate/queue/biz/world/globe2d OK.
+
+## v24 (21 déc. 2026) · Ouverture sans compte à rebours, barre de feu (demande de Kevin)
+- Ouverture : plus de halo ni de compte à rebours de 20 s ; le logo bat (double battement) avec 3 vibrations, puis on attend le bouton « Accéder à mon espace ».
+- Sur l'ouverture : date, un texte tiré du compte (série, palier d'hier, RDV en 7 jours, clients du mois, appels du jour, total), jamais deux fois le même de suite, et 3 chiffres : jours de feu, appels hier, RDV en 7 jours. Fond plus transparent pour voir le globe (capture pour statut).
+- Barre de feu à la place de la jauge d'objectif (accueil et Aujourd'hui) : flammes et braises, flamme de tête, brillance quand l'objectif est atteint. Badge de série à côté de l'objectif.
+- Série = jours d'affilée avec l'objectif du jour atteint (aujourd'hui compte une fois atteint).
+- Cache sw v31, ?v=31. Tests : v24 10/10, gate 16/16, v23 22/22, anciens tests OK.
