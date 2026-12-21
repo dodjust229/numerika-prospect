@@ -260,3 +260,11 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Réglages › Notifications : interrupteur principal + un par type (Équipe seulement pour l'admin). Déconnexion = désabonnement de l'appareil.
 - Migration 006 (push_subs, notif_log, app_config, users.notif), signet D1 pris avant. Cache sw v32.
 - Tests : t25 23/23 (chiffrement déchiffré comme un téléphone, signature VAPID, scénario complet), v25 7/7, tous les anciens tests OK.
+
+## v26 (21 déc. 2026) · Ouverture refaite, ordre strict (retour de Kevin sur la capture v25)
+- Ordre : empreinte (si activée) → ouverture plein écran opaque → « Accéder à mon espace » → tableau de bord. Le tableau de bord n'est construit qu'après le bouton (body.pre-entry, #view vide, #app caché).
+- Une seule ouverture par lancement : plus de reprise après 15 min ; un rechargement dans la même session (mise à jour, retour d'appel, QR) entre directement.
+- Scène « bureau numérique » en SVG : trois collègues à leurs bureaux, écrans qui s'allument, ils se lèvent et saluent, bulle « Bonjour Kevin ! » ; guirlande et bonnet en décembre et début janvier. 2 vibrations au salut. Rien ne démarre tant que l'empreinte n'est pas passée.
+- Textes : salutation selon l'heure et les fêtes ; un fait fort du compte en titre (série, palier, clients, RDV, appels) ; une phrase de saison en dessous (avant Noël, Noël, fin d'année, nouvel an, lundi, vendredi, week-end) ; chiffres positifs seulement, l'objectif du jour en complément.
+- Transitions : l'ouverture sort (fondu + léger zoom), puis le tableau de bord entre. « Accéder à mon espace » n'apparaît qu'une fois : le bouton de l'accueil devient « Lancer les appels », celui de l'invitation « Activer mon compte ».
+- Cache sw v33. Tests : gate 16/16, v24 13/13, v18 31/31, tous les autres OK ; parcours réel capturé dans Chrome (écran 390 px).

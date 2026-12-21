@@ -491,10 +491,10 @@ html.theme-light body:not(.is-home) .wa-tpl .chip{color:#16794a;background:rgba(
 @keyframes orbHalo{0%,100%{opacity:.35;transform:scale(1)}50%{opacity:.9;transform:scale(1.06)}}
 @media (prefers-reduced-motion:reduce){.bottom button.who .ico::after{animation:none}}
 body.reveal #app{animation:appIn .7s cubic-bezier(.2,.8,.2,1) both}
-@keyframes appIn{from{opacity:0}to{opacity:1}}
+@keyframes appIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){body.reveal #app{animation:none}}
 /* ---------- Ouverture Pulse : logo qui vibre, halo qui décompte ---------- */
-.boot{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:24px 20px calc(24px + env(safe-area-inset-bottom));background:radial-gradient(80% 60% at 50% 38%,rgba(15,42,79,.38) 0,rgba(5,12,28,.78) 62%,rgba(2,6,15,.94) 100%);transition:opacity .6s ease}
+.boot{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:24px 20px calc(24px + env(safe-area-inset-bottom));background:radial-gradient(90% 60% at 50% 34%,#12305a 0,#071226 58%,#02060f 100%);transition:opacity .6s ease}
 .boot.out{opacity:0;pointer-events:none}
 .boot-core{display:grid;justify-items:center;gap:20px;animation:bootFade .5s ease both}
 .boot-orb{position:relative;width:132px;height:132px;border:0;padding:0;background:none;border-radius:50%;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -612,3 +612,61 @@ body.app-locked{overflow:hidden}
 /* v25 · Réglages › Notifications : types en retrait sous l'interrupteur principal */
 .set-row.toggle.sub{padding-left:50px}
 .set-row.toggle.sub b{font-weight:600;font-size:14px}
+
+/* v26 · Ouverture : rien derrière, le bureau numérique accueille, puis on entre */
+body.pre-entry #app{visibility:hidden}
+body.pre-entry #globe,body.pre-entry #globe-gl{opacity:0}
+.boot-core.ws{gap:14px;width:100%;max-width:400px}
+.ws-scene{width:min(330px,88vw);margin-bottom:4px}
+.ws-svg{display:block;width:100%;height:auto;overflow:visible}
+.ws-svg *{transform-box:fill-box}
+.ws-wire{fill:none;stroke:rgba(200,225,255,.32);stroke-width:1.2}
+.ws-garland{display:none}.boot.xmas .ws-garland{display:inline}
+.ws-bulb rect{fill:#6f7f99}.ws-bulb ellipse{opacity:.22}
+.b-g ellipse{fill:#ffd36b;--gl:rgba(255,211,107,.9)}.b-r ellipse{fill:#ff5d6c;--gl:rgba(255,93,108,.9)}.b-c ellipse{fill:#7fe9ff;--gl:rgba(127,233,255,.9)}.b-v ellipse{fill:#7dffa8;--gl:rgba(125,255,168,.9)}
+.boot.run .ws-bulb ellipse{animation:bulbOn .25s calc(.15s + var(--i) * .06s) forwards,twinkle 1.9s calc(1.4s + var(--i) * .17s) ease-in-out infinite}
+@keyframes bulbOn{to{opacity:1;filter:drop-shadow(0 0 4px var(--gl))}}
+@keyframes twinkle{0%,100%{opacity:1;filter:drop-shadow(0 0 4px var(--gl))}50%{opacity:.45;filter:none}}
+.ws-floor{opacity:0}.boot.run .ws-floor{animation:fadeIn .6s .2s forwards}
+.ws-desk{fill:rgba(127,233,255,.12);stroke:rgba(127,233,255,.38);stroke-width:1;opacity:0}
+.boot.run .ws-desk{animation:fadeIn .4s calc(.3s + var(--i) * .12s) forwards}
+.ws-mate .ws-scr{fill:#0b1f3a;stroke:rgba(127,233,255,.5);stroke-width:1}.ws-base{fill:rgba(127,233,255,.45)}
+.ws-laptop{opacity:0}.boot.run .ws-laptop{animation:fadeIn .3s calc(.35s + var(--i) * .12s) forwards}
+.ws-shine{opacity:0}.boot.run .ws-shine{animation:fadeIn .5s calc(.6s + var(--i) * .15s) forwards}
+.boot.run .ws-scr{animation:scrOn .4s calc(.6s + var(--i) * .15s) forwards}
+@keyframes scrOn{to{fill:#2a7fa8;stroke:#9ff3ff}}
+.m-p{--mc:#a99bff;--md:#7b6ce0}.m-c{--mc:#7fe9ff;--md:#2fb3d6}.m-t{--mc:#6fe3c4;--md:#2fae8c}
+.ws-torso{fill:var(--md)}.ws-head{fill:var(--mc)}.ws-eye{fill:#06142a}.ws-smile{fill:none;stroke:#06142a;stroke-width:1.8;stroke-linecap:round}
+.ws-hat{fill:#e5394f}.ws-pom{fill:#fff}
+.ws-arm path{stroke:var(--md);stroke-width:7;stroke-linecap:round;fill:none}.ws-arm circle{fill:var(--mc)}
+.ws-body{opacity:0;transform-origin:50% 100%}
+.boot.run .ws-body{animation:mateUp .55s calc(.7s + var(--i) * .16s) cubic-bezier(.2,1.5,.4,1) forwards}
+@keyframes mateUp{from{opacity:0;transform:translateY(34px) scale(.92)}to{opacity:1;transform:none}}
+.ws-arm{transform-origin:0% 100%}
+.boot.run .ws-arm{animation:wave .42s calc(1.35s + var(--i) * .1s) ease-in-out 4 alternate}
+@keyframes wave{from{transform:rotate(-18deg)}to{transform:rotate(22deg)}}
+.boot.run .m-c .ws-body{animation:mateUp .55s .86s cubic-bezier(.2,1.5,.4,1) forwards,hop .5s 1.4s ease-in-out 2}
+@keyframes hop{50%{transform:translateY(-7px)}}
+.ws-bubble{opacity:0;transform-origin:50% 100%}
+.ws-bubble rect,.ws-bubble path{fill:#fff}
+.ws-bubble text{fill:#06142a;font-size:14px;font-weight:800;font-family:inherit}
+.boot.run .ws-bubble{animation:pop .45s 1.45s cubic-bezier(.2,1.6,.4,1) forwards}
+@keyframes pop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
+@keyframes fadeIn{to{opacity:1}}
+.boot-core.ws .boot-msg{animation:none}
+.boot-core.ws .bm-date,.boot-core.ws .bm-head,.boot-core.ws .bm-chip,.boot-core.ws .boot-go{opacity:0;animation:none}
+.boot.run .boot-core.ws .bm-date{animation:upIn .5s 1.75s forwards}
+.boot.run .boot-core.ws .bm-head{animation:upIn .55s 1.95s forwards}
+.boot.run .boot-core.ws .bm-chip{animation:upIn .45s calc(2.25s + var(--i) * .12s) forwards}
+.boot.run .boot-core.ws .boot-go{animation:upIn .5s 2.75s forwards}
+@keyframes upIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.bm-chip.goal .ic{color:#ffb36b}
+.boot.leave .boot-core{transition:opacity .38s ease,transform .38s ease;opacity:0;transform:scale(1.04)}
+.boot.leave{transition:opacity .4s .1s ease;opacity:0}
+@media (prefers-reduced-motion:reduce){.boot .ws-svg *,.boot-core.ws *{animation:none!important;opacity:1!important}}
+.boot-core.ws .bm-chips{display:flex;justify-content:center;flex-wrap:wrap}
+.boot-core.ws .bm-chip{flex:1 1 0;max-width:118px}
+.ws-floor{opacity:0}.boot.run .ws-floor{animation:floorIn .8s .2s forwards}
+@keyframes floorIn{to{opacity:.55}}
+.bm-sub{margin:-6px auto 16px;max-width:330px;font-size:15.5px;line-height:1.45;color:#c9dcf2;font-weight:500}
+.boot-core.ws .bm-sub{opacity:0}.boot.run .boot-core.ws .bm-sub{animation:upIn .55s 2.1s forwards}

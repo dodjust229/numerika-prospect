@@ -124,7 +124,9 @@ window.NP_EN = {
   'jours de feu': 'days on fire', 'jour de feu': 'day on fire', 'appels hier': 'calls yesterday', 'RDV en 7 jours': 'meetings in 7 days',
   // v25 · notifications
   'Notifications': 'Notifications', 'Rappels de fiches': 'Record callbacks', 'Rendez-vous': 'Meetings', 'Paliers': 'Levels', 'Série de jours': 'Day streak', 'Rappel du matin': 'Morning reminder', 'Équipe': 'Team',
-  'Indisponibles sur ce navigateur': 'Not available in this browser', 'Bloquées par le navigateur': 'Blocked by the browser', 'Notifications bloquées par le navigateur': 'Notifications blocked by the browser', 'Notifications non autorisées': 'Notifications not allowed', 'Notifications activées': 'Notifications on'
+  'Indisponibles sur ce navigateur': 'Not available in this browser', 'Bloquées par le navigateur': 'Blocked by the browser', 'Notifications bloquées par le navigateur': 'Notifications blocked by the browser', 'Notifications non autorisées': 'Notifications not allowed', 'Notifications activées': 'Notifications on',
+  // v26 · ouverture
+  'Lancer les appels': 'Start calling', 'Activer mon compte': 'Activate my account', 'objectif du jour': 'daily goal', 'RDV en 7 jours': 'meetings in 7 days', 'appels en 7 jours': 'calls in 7 days', 'Objectif du jour déjà atteint.': 'Daily goal already reached.'
 };
 window.NP_EN_RX = [
   ['(\\d+) rappels vous attendent, (.+)\\. On s\'y met \\?', '$1 callbacks are waiting for you, $2. Shall we?'],

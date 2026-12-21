@@ -266,10 +266,26 @@ function introDue() {
   let day = '', act = 0; try { day = localStorage.getItem('np-intro-day') || ''; act = +localStorage.getItem('np-active') || 0; } catch (e) {}
   return day !== dayKey(new Date()) || Date.now() - act > IDLE_MS;
 }
-/* Ouverture Pulse : le logo bat avec quelques vibrations, des chiffres du compte motivent, un appui sur le bouton fait entrer.
-   Au lancement et au retour après 15 min d'absence. Pas de compte à rebours. */
-const SPLASH_IDLE = 15 * 6e4;
-const BOOT_HTML = `<div class="boot-core"><button class="boot-orb" type="button" aria-label="Accéder à mon espace"><i class="boot-ring"></i><i class="boot-ring r2"></i><span class="boot-mark"><img src="icons/pw-mark-128.png" alt=""></span></button><div class="boot-name">PULSE <span>WORK</span></div><div class="boot-msg"></div><button class="boot-go" type="button">Accéder à mon espace</button></div>`;
+/* Ouverture Pulse Work : une seule fois par lancement de l'app, après l'empreinte.
+   Le bureau numérique s'allume, l'équipe salue, puis la phrase du jour et « Accéder à mon espace ».
+   Le tableau de bord n'est construit qu'après ce bouton : rien n'est visible derrière. */
+let entered = false;
+const SCENE = `<svg class="ws-svg" viewBox="0 0 320 196" aria-hidden="true">
+  <defs><radialGradient id="wsGlow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#7fe9ff" stop-opacity=".55"/><stop offset="1" stop-color="#7fe9ff" stop-opacity="0"/></radialGradient></defs>
+  <g class="ws-garland"><path class="ws-wire" d="M8 18 Q84 52 160 26 Q236 52 312 18"/>
+    ${[[24,26,'g'],[48,35,'r'],[72,40,'c'],[96,40,'v'],[120,35,'g'],[144,28,'r'],[176,28,'c'],[200,35,'v'],[224,40,'g'],[248,40,'r'],[272,35,'c'],[296,26,'v']].map(([x, y, c], i) => `<g class="ws-bulb b-${c}" style="--i:${i}"><rect x="${x - 1.6}" y="${y - 3}" width="3.2" height="3" rx="1"/><ellipse cx="${x}" cy="${y + 3.6}" rx="3.4" ry="4.6"/></g>`).join('')}</g>
+  <ellipse class="ws-floor" cx="160" cy="152" rx="150" ry="16" fill="url(#wsGlow)"/>
+  ${[[72, 'p', 0], [160, 'c', 1], [248, 't', 2]].map(([x, c, i]) => `<g class="ws-mate m-${c}" style="--i:${i}" transform="translate(${x} 0)">
+    <g class="ws-body"><path class="ws-torso" d="M-22 150 Q-22 112 0 110 Q22 112 22 150 Z"/><circle class="ws-head" cx="0" cy="${i === 1 ? 92 : 96}" r="${i === 1 ? 15 : 13}"/>
+      <circle class="ws-eye" cx="-4.5" cy="${i === 1 ? 90 : 94}" r="1.7"/><circle class="ws-eye" cx="4.5" cy="${i === 1 ? 90 : 94}" r="1.7"/><path class="ws-smile" d="M-5 ${i === 1 ? 97 : 100} Q0 ${i === 1 ? 102 : 105} 5 ${i === 1 ? 97 : 100}"/>
+      ${i === 1 ? '<path class="ws-hat" d="M-15 82 Q-2 58 16 70 L13 80 Z"/><circle class="ws-pom" cx="17" cy="69" r="3.6"/>' : ''}
+      <g class="ws-arm"><path d="M15 122 L30 98" /><circle cx="31" cy="95" r="4.2"/></g></g>
+    <rect class="ws-desk" x="-34" y="138" width="68" height="9" rx="3"/>
+    <g class="ws-laptop"><rect class="ws-scr" x="-15" y="120" width="30" height="18" rx="2.5"/><rect class="ws-base" x="-19" y="137" width="38" height="3" rx="1.5"/><ellipse class="ws-shine" cx="0" cy="129" rx="22" ry="14" fill="url(#wsGlow)"/></g>
+  </g>`).join('')}
+  <g class="ws-bubble"><rect x="104" y="40" width="112" height="28" rx="14"/><path d="M152 67 L160 76 L166 67 Z"/><text x="160" y="58.5" text-anchor="middle" id="wsHello"></text></g>
+</svg>`;
+const BOOT_HTML = `<div class="boot-core ws"><div class="ws-scene">${SCENE}</div><div class="boot-msg"></div><button class="boot-go" type="button">Accéder à mon espace</button></div>`;
 function fadeBoot(el) { if (!el) return; el.classList.add('out'); setTimeout(() => el.remove(), 650); }
 // Série : jours d'affilée avec l'objectif atteint (aujourd'hui compte dès qu'il est atteint, sinon la série court depuis hier).
 function callsOn(day) { let n = 0; for (const c of S.calls) if (isCall(c) && c.at.slice(0, 10) === day) n++; return n; }
@@ -282,23 +298,40 @@ function streakDays() {
 function bootStats() {
   const now = new Date(), today = dayKey(now), y = new Date(); y.setDate(y.getDate() - 1);
   const w = new Date(); w.setDate(w.getDate() - 6); const wk = dayKey(w), mk = today.slice(0, 7);
-  let rdv = 0, clients = 0, total = 0;
-  for (const c of S.calls) { if (!isCall(c)) continue; total++; const k = c.at.slice(0, 10); if (k >= wk && (c.outcome === 'rdv' || c.outcome === 'qualifie')) rdv++; if (k.slice(0, 7) === mk && (c.outcome === 'client' || c.outcome === 'paye')) clients++; }
+  let rdv = 0, clients = 0, total = 0, week = 0;
+  for (const c of S.calls) { if (!isCall(c)) continue; total++; const k = c.at.slice(0, 10); if (k >= wk) week++; if (k >= wk && (c.outcome === 'rdv' || c.outcome === 'qualifie')) rdv++; if (k.slice(0, 7) === mk && (c.outcome === 'client' || c.outcome === 'paye')) clients++; }
   const yc = callsOn(dayKey(y)), tier = [...GOALS].reverse().find(g => yc >= g) || 0;
-  return { name: S.userName || '', streak: streakDays(), yc, tier, rdv, clients, total, today: callsOn(today), goal: goalToday() };
+  const todo = S.prospects.filter(p => p.status === 'nouveau' || (p.nextAt && p.nextType !== 'rdv' && !CLOSED.includes(p.status) && new Date(p.nextAt) <= now)).length;
+  return { name: S.userName || '', streak: streakDays(), yc, tier, rdv, clients, total, week, todo, today: callsOn(today), goal: goalToday() };
 }
-function bootLines(b) {
-  const n = b.name ? `, ${b.name}` : '', s = (k, a, z = 's') => k > 1 ? a + z : a, out = [];
-  if (b.streak >= 2) out.push(`${b.streak} jours de feu d'affilée${n}.`);
-  if (b.tier) out.push(`Hier : ${b.yc} appels. Palier ${b.tier} franchi.`);
-  if (b.rdv) out.push(`${b.rdv} ${s(b.rdv, 'rendez-vous', '')} ${s(b.rdv, 'décroché')} en 7 jours${n}.`);
-  if (b.clients) out.push(`${b.clients} ${s(b.clients, 'client')} ${s(b.clients, 'signé')} ce mois-ci.`);
-  if (b.today && b.today < b.goal) out.push(`Déjà ${b.today} appels. Plus que ${b.goal - b.today} pour l'objectif.`);
-  if (b.today >= b.goal) out.push(`Objectif du jour atteint${n}. Chaque appel en plus compte.`);
-  if (b.total >= 100) out.push(`${b.total} appels passés depuis le début${n}.`);
-  if (!out.length) out.push(b.streak === 1 ? `Série lancée${n}. Demain, on la double.` : `Objectif du jour : ${b.goal} appels. On y va${n} ?`);
-  return out;
+// Saison et moment : la phrase change avec le calendrier, et s'appuie sur le meilleur fait positif du compte.
+function seasonOf(d) {
+  const m = d.getMonth() + 1, j = d.getDate(), wd = d.getDay();
+  if (m === 12 && j <= 23) return 'noel'; if (m === 12 && j <= 25) return 'noeljour'; if (m === 12) return 'finan'; if (m === 1 && j <= 10) return 'nouvelan';
+  return wd === 1 ? 'lundi' : wd === 5 ? 'vendredi' : (wd === 0 || wd === 6) ? 'weekend' : 'semaine';
 }
+const TAILS = {
+  noel: ['Avant Noël, les entreprises bouclent leurs budgets : c\'est le moment de les appeler.', 'Les fêtes approchent, et les clients de janvier se décrochent maintenant.', 'Décembre récompense ceux qui appellent pendant que les autres ralentissent.', 'Le bureau est décoré, les prospects sont prêts. À toi de jouer.'],
+  noeljour: ['Joyeux Noël. Le bureau veille, et tes prospects seront là demain.', 'Belles fêtes. Chaque appel de cette année a compté.'],
+  finan: ['Dernière ligne droite de l\'année : on la termine en beauté.', 'Les derniers jours de l\'année préparent un très beau janvier.', 'Fin d\'année : les rendez-vous pris maintenant ouvrent l\'année qui vient.'],
+  nouvelan: [`Nouvelle année, nouveaux clients. ${new Date().getFullYear()} commence au téléphone.`, 'Bonne année. Les entreprises rouvrent leurs agendas : soyons les premiers.', 'Janvier, c\'est le mois où l\'on choisit ses prestataires. Appelons.'],
+  lundi: ['Nouvelle semaine, nouvelles portes à ouvrir.', 'Le lundi donne le ton de la semaine. Donnons-le fort.', 'Semaine neuve, liste prête. On démarre.'],
+  vendredi: ['Dernier jour de la semaine : finissons fort.', 'Vendredi : un dernier rendez-vous et la semaine est parfaite.'],
+  weekend: ['Même le week-end, le bureau est prêt.', 'Week-end : quelques appels bien placés font la différence lundi.'],
+  semaine: ['Le bureau est prêt. Les prospects aussi.', 'Chaque appel rapproche du prochain client.', 'Bonne énergie aujourd\'hui : la liste n\'attend que toi.', 'Un « non » rapproche du prochain « oui ».']
+};
+function bootFact(b) {
+  const s = (k, a, z = 's') => k > 1 ? a + z : a;
+  if (b.today >= b.goal) return 'Objectif du jour déjà atteint.';
+  if (b.streak >= 2) return `${b.streak} jours de feu d'affilée.`;
+  if (b.tier) return `Palier ${b.tier} franchi hier.`;
+  if (b.clients) return `${b.clients} ${s(b.clients, 'client')} ${s(b.clients, 'signé')} ce mois-ci.`;
+  if (b.rdv) return `${b.rdv} RDV ${s(b.rdv, 'décroché')} en 7 jours.`;
+  if (b.today) return `Déjà ${b.today} ${s(b.today, 'appel')} aujourd'hui.`;
+  if (b.week >= 10) return `${b.week} appels en 7 jours.`;
+  return '';
+}
+function bootLines(b, d = new Date()) { return TAILS[seasonOf(d)]; }
 function bootPick(lines) {
   let last = ''; try { last = localStorage.getItem('np-boot-last') || ''; } catch (e) {}
   const day = Math.floor(Date.now() / 864e5); let k = day % lines.length;
@@ -306,90 +339,79 @@ function bootPick(lines) {
   try { localStorage.setItem('np-boot-last', lines[k]); } catch (e) {}
   return lines[k];
 }
+function bootHello(b, d = new Date()) {
+  const n = b.name ? ' ' + b.name.split(' ')[0] : '', h = d.getHours(), m = d.getMonth() + 1, j = d.getDate();
+  if (m === 12 && (j === 24 || j === 25)) return `Joyeux Noël${n} !`;
+  if (m === 1 && j === 1) return `Bonne année${n} !`;
+  return (h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir') + n + ' !';
+}
+// Seulement des chiffres positifs : un zéro ne motive pas.
+function bootChips(b) {
+  const s = (k, a, z = 's') => k > 1 ? a + z : a;
+  const all = [['flame', b.streak, s(b.streak, 'jour') + ' de feu', 'hot'], ['phone', b.yc, s(b.yc, 'appel') + ' hier'], ['calendar', b.rdv, 'RDV en 7 jours'], ['star', b.clients, s(b.clients, 'client') + ' ce mois'], ['phone', b.week, 'appels en 7 jours'], ['users', b.todo, s(b.todo, 'prospect') + ' à appeler']];
+  const out = []; for (const c of all) if (c[1] > 0 && out.length < 3 && !(c[0] === 'phone' && out.some(x => x[0] === 'phone'))) out.push(c);
+  if (out.length < 3) out.push(['flame', b.goal, 'objectif du jour', 'goal']);
+  return out.slice(0, 3);
+}
 function bootMsg(el) {
   const box = el.querySelector('.boot-msg'); if (!box || !S.calls) return;
-  const b = bootStats(), I = NPPrefs.icon, date = new Date().toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' });
-  const chip = (ic, v, l, cls = '') => `<div class="bm-chip ${cls}">${I(ic)}<b>${v}</b><small>${l}</small></div>`;
-  box.innerHTML = `<div class="bm-date">${esc(date)}</div><h1 class="bm-head">${esc(bootPick(bootLines(b)))}</h1>
-    <div class="bm-chips">${chip('flame', b.streak, b.streak > 1 ? 'jours de feu' : 'jour de feu', b.streak ? 'hot' : '')}${chip('phone', b.yc, 'appels hier')}${chip('calendar', b.rdv, 'RDV en 7 jours')}</div>`;
+  const b = bootStats(), I = NPPrefs.icon, now = new Date(), date = now.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' });
+  const hello = el.querySelector('#wsHello');
+  if (hello) { hello.textContent = bootHello(b, now); try { const w = Math.max(96, Math.min(300, hello.getComputedTextLength() + 30)), r = el.querySelector('.ws-bubble rect'); r.setAttribute('width', w); r.setAttribute('x', 160 - w / 2); } catch (e) {} }
+  el.classList.toggle('xmas', now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6));
+  const fact = bootFact(b), tail = bootPick(bootLines(b, now));
+  box.innerHTML = `<div class="bm-date">${esc(date)}</div>${fact ? `<h1 class="bm-head">${esc(fact)}</h1><p class="bm-sub">${esc(tail)}</p>` : `<h1 class="bm-head">${esc(tail)}</h1>`}
+    <div class="bm-chips">${bootChips(b).map(([ic, v, l, cls = ''], i) => `<div class="bm-chip ${cls}" style="--i:${i}">${I(ic)}<b>${v}</b><small>${esc(l)}</small></div>`).join('')}</div>`;
 }
 let beatT = null;
 function bootBeat() {
   clearInterval(beatT); let n = 0;
-  const go = () => { try { if (navigator.vibrate) navigator.vibrate([22, 130, 30]); } catch (e) {} if (++n >= 3) clearInterval(beatT); };
-  setTimeout(() => { go(); beatT = setInterval(go, 1400); }, 450);
+  const go = () => { try { if (navigator.vibrate) navigator.vibrate([18, 110, 24]); } catch (e) {} if (++n >= 2) clearInterval(beatT); };
+  beatT = setTimeout(() => { go(); beatT = setInterval(go, 700); }, 1350);
 }
-function opening(el, goTab) {
-  if (!el) {
-    if ($('#boot')) return;
-    el = document.createElement('div'); el.id = 'boot'; el.className = 'boot'; el.setAttribute('role', 'presentation'); el.innerHTML = BOOT_HTML;
-    document.body.appendChild(el);
-  }
-  el.dataset.on = '1'; el.classList.add('run');
-  if (!el.querySelector('.boot-msg')) { const m = document.createElement('div'); m.className = 'boot-msg'; const g = el.querySelector('.boot-go'); g.parentNode.insertBefore(m, g); }
-  bootMsg(el); bootBeat();
-  let gone = false;
-  const enter = () => {
-    if (gone) return; gone = true; clearInterval(beatT); el.onclick = null;
-    if (goTab && goTab !== S.tab && $('#sheet').classList.contains('hidden')) { S.tab = goTab; history.pushState({ tab: goTab }, '', '#' + goTab); render(); window.scrollTo(0, 0); }
-    markActive(); document.body.classList.add('reveal'); fadeBoot(el);
-    setTimeout(() => document.body.classList.remove('reveal'), 800);
-  };
-  el.onclick = e => { if (e.target.closest('.boot-orb,.boot-go')) enter(); };
+// Après « Accéder à mon espace » : le tableau de bord se construit et entre, une seule fois par lancement.
+function enterApp(goTab, instant) {
+  if (entered) return; entered = true;
+  try { sessionStorage.setItem('np-in', '1'); } catch (e) {}
+  if (goTab && goTab !== S.tab && $('#sheet').classList.contains('hidden')) { S.tab = goTab; history.pushState({ tab: goTab }, '', '#' + goTab); }
+  document.body.classList.remove('pre-entry');
+  if (!instant) document.body.classList.add('reveal');
+  render(); window.scrollTo(0, 0); markActive();
+  if (!instant) setTimeout(() => document.body.classList.remove('reveal'), 900);
+  if (afterEnter) { const f = afterEnter; afterEnter = null; setTimeout(f, instant ? 0 : 500); }
 }
+let afterEnter = null;
 // Barre de feu : les flammes montent avec les appels jusqu'à l'objectif.
 function fireBar(pct, cls = '') {
   return `<div class="firebar ${cls}${pct >= 100 ? ' full' : ''}" style="--p:${pct}%" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="fb-fill"><i class="fb-tongues"></i><i class="fb-embers"></i></div></div>`;
 }
-let introOn = false;
-function playIntro() {
-  if (introOn || isLocked()) return;
-  introOn = true;
-  try { localStorage.setItem('np-intro-day', dayKey(new Date())); } catch (e) {} markActive();
-  const reduceM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const d = new Date(), date = d.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' });
-  const el = document.createElement('div'); el.id = 'intro'; el.className = 'intro' + (reduceM ? ' fast' : '');
-  if ($('#boot')) $('#boot').remove();
-  el.innerHTML = `<button class="intro-skip" data-intro="skip">Passer</button>
-    <div class="intro-txt"><div class="intro-date">${esc(date)}</div><h1 class="intro-msg">${esc(nextMotiv())}</h1></div>
-    <button class="intro-cta" data-intro="go"><span>ACCÉDER À MON ESPACE</span>${NPPrefs.icon('arrow')}</button>`;
-  document.body.appendChild(el); document.body.classList.add('intro-on');
-  const T = [];
-  const step = (ms, fn) => T.push(setTimeout(fn, reduceM ? 0 : ms));
-  if (window.NPGlobe) { NPGlobe.setPins([]); NPGlobe.lights(0, 0, 0); NPGlobe.intro(); }
-  step(250, () => window.NPGlobe && NPGlobe.lights(0, 1, 2400));   // l'éclairage s'allume
-  step(1900, () => globePins());                                   // les points commerciaux apparaissent
-  step(2500, () => el.classList.add('s-msg'));                     // message motivant
-  step(3400, () => el.classList.add('s-cta'));                     // bouton
-  const end = goTab => {
-    T.forEach(clearTimeout); introOn = false;
-    if (window.NPGlobe) NPGlobe.lights(1, 1, 0);
-    el.classList.add('out'); document.body.classList.remove('intro-on');
-    setTimeout(() => el.remove(), 420);
-    if (goTab && goTab !== S.tab) { S.tab = goTab; history.pushState({ tab: goTab }, '', '#' + goTab); }
-    render(); window.scrollTo(0, 0);
+function opening(el, goTab) {
+  if (!el) return;
+  el.innerHTML = BOOT_HTML; el.dataset.on = '1';
+  let gone = false;
+  const play = () => { bootMsg(el); el.classList.add('run'); bootBeat(); };
+  if (window.NPSync && NPSync.locked) NPSync.onUnlock(() => setTimeout(play, 200)); else play();
+  el.onclick = e => {
+    if (gone || !e.target.closest('.boot-go')) return; gone = true; clearInterval(beatT); clearTimeout(beatT);
+    el.classList.add('leave');
+    setTimeout(() => { enterApp(goTab); el.remove(); }, 420);
   };
-  el.addEventListener('click', e => { const b = e.target.closest('[data-intro]'); if (b) end(b.dataset.intro === 'go' ? 'today' : 'home'); });
 }
 document.addEventListener('pointerdown', markActive, { passive: true });
 // Un rappel revient dans la file à son heure, même si l'écran reste ouvert.
 let dueSeen = -1;
 setInterval(() => {
-  if (document.hidden || isLocked() || introOn) return;
+  if (document.hidden || isLocked() || !entered) return;
   const now = new Date(), n = S.prospects.filter(p => p.nextAt && p.nextType !== 'rdv' && !CLOSED.includes(p.status) && new Date(p.nextAt) < now).length;
   if (dueSeen >= 0 && n !== dueSeen && ['today', 'home'].includes(S.tab) && $('#sheet').classList.contains('hidden')) { const y = window.scrollY; render(); window.scrollTo(0, y); }
   dueSeen = n;
 }, 60000);
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { markActive(); return; }
-  let act = 0; try { act = +localStorage.getItem('np-active') || 0; } catch (e) {}
-  if (!isLocked() && !pendingCall && Date.now() - act >= SPLASH_IDLE) opening(null, introDue() ? 'today' : null);
-  markActive();
-});
+document.addEventListener('visibilitychange', markActive);
 
 /* ---------- Rendu principal ---------- */
 function render() {
   if (isLocked()) { wasLocked = true; return renderGate(); }
+  if (!entered) { document.body.classList.add('pre-entry'); $('#view').innerHTML = ''; return; } // rien n'est construit avant « Accéder à mon espace »
   document.body.classList.remove('locked');
   if (wasLocked) { wasLocked = false; S.tab = 'home'; history.replaceState({ tab: 'home' }, '', '#home'); }
   document.querySelectorAll('.bottom button').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
@@ -521,7 +543,7 @@ function viewHome() {
         </div>
       </button>
     </aside>
-    <div class="h-bar"><button class="h-cta" data-goto="today"><span>Accéder à mon espace</span>${I('arrow')}</button></div>
+    <div class="h-bar"><button class="h-cta" data-goto="today"><span>Lancer les appels</span>${I('arrow')}</button></div>
   </section>`;
 }
 function openPeople(title, sub, arr, empty) {
@@ -888,7 +910,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v25</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v26</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -918,7 +940,7 @@ function viewData() {
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v25 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v26 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -1919,22 +1941,23 @@ function openTeamPass(id, email) {
   history.replaceState({ tab: 'home' }, '', '#home');
   S.tab = start;
   if (start !== 'home') history.pushState({ tab: start }, '', '#' + start);
-  render();
   const boot = $('#boot');
   let callBack = false; try { const c = JSON.parse(localStorage.getItem('np-call') || 'null'); callBack = !!(c && Date.now() - c.t < 2 * 36e5); } catch (e) {}
-  if (isLocked()) { wasLocked = true; fadeBoot(boot); }
-  else if (callBack || qrHash) fadeBoot(boot);
-  else if (boot) opening(boot, introDue() ? 'today' : null);
-  try { localStorage.setItem('np-intro-day', dayKey(new Date())); } catch (e) {}
-  if (!isLocked() && !introOn && recent && start === last.tab) {
+  let again = false; try { again = sessionStorage.getItem('np-in') === '1'; } catch (e) {}
+  // Retour à l'écran quitté et à l'appel en cours, une fois dans l'espace.
+  if (recent && start === last.tab) afterEnter = () => {
     if (last.y) requestAnimationFrame(() => window.scrollTo(0, last.y));
     let pc = null; try { pc = JSON.parse(localStorage.getItem('np-call') || 'null'); localStorage.removeItem('np-call'); } catch (e) {}
     if (pc && byId(pc.id) && Date.now() - pc.t > 3000 && Date.now() - pc.t < 2 * 36e5) openLog(pc.id, pc.ch || 'sortant', pc.phone, true);
     else if (last.open && byId(last.open)) openProspect(last.open);
-  }
+  };
+  if (isLocked()) { entered = true; wasLocked = true; document.body.classList.remove('pre-entry'); render(); fadeBoot(boot); } // pas connecté : l'écran de connexion est l'entrée
+  else if (callBack || qrHash || again) { if (boot) boot.remove(); enterApp(null, true); } // retour d'appel, QR ou rechargement : pas de deuxième ouverture
+  else { render(); opening(boot, 'home'); afterEnter = null; } // après l'ouverture : le tableau de bord
+  try { localStorage.setItem('np-intro-day', dayKey(new Date())); } catch (e) {}
   if ('serviceWorker' in navigator) {
     // Appui sur une notification : l'app déjà ouverte va à l'écran concerné.
-    navigator.serviceWorker.addEventListener('message', e => { const t = e.data && typeof e.data.goto === 'string' ? e.data.goto.replace('#', '') : ''; if (TABS.includes(t) && !isLocked()) { S.tab = t; history.pushState({ tab: t }, '', '#' + t); render(); window.scrollTo(0, 0); } });
+    navigator.serviceWorker.addEventListener('message', e => { const t = e.data && typeof e.data.goto === 'string' ? e.data.goto.replace('#', '') : ''; if (TABS.includes(t) && !isLocked() && entered) { S.tab = t; history.pushState({ tab: t }, '', '#' + t); render(); window.scrollTo(0, 0); } });
     // Une nouvelle version prend la main : on recharge une fois pour l'afficher tout de suite.
     let reloaded = false; const hadCtrl = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded && $('#sheet').classList.contains('hidden')) { reloaded = true; location.reload(); } });

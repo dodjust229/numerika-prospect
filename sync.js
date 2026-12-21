@@ -361,7 +361,7 @@
       ${email ? `<div class="sh-sub">${esc(email)}</div>` : ''}
       <form id="authForm" autocomplete="on"><input type="email" autocomplete="username" value="${esc(email)}" hidden>
       ${passField('aPass', 'Choisis ton mot de passe (8 caractères minimum)', 'new-password', 'minlength="8"')}${passField('aPass2', 'Confirme le mot de passe', 'new-password')}
-      ${errLine()}<button class="btn primary block" type="submit" id="aGo">Accéder à mon espace</button></form>`);
+      ${errLine()}<button class="btn primary block" type="submit" id="aGo">Activer mon compte</button></form>`);
     onSubmit(async () => {
       if ($('#aPass').value !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
       try { const x = await call('/api/password/reset', { ticket, code, password: $('#aPass').value, device: device(), devId: devId() }); await signedIn(x, 'Compte activé ✓'); }
@@ -495,8 +495,10 @@
     if (!locked) { locked = true; lockFace(false); document.body.classList.add('app-locked'); const a = document.activeElement; if (a && a.blur) a.blur(); }
     if (document.visibilityState === 'visible') setTimeout(lockBio, 300);
   }
+  const unlockCbs = [];
   function hideLock() {
     locked = false; hiddenAt = 0; document.body.classList.remove('app-locked');
+    unlockCbs.splice(0).forEach(f => { try { f(); } catch (e) {} });
     const el = document.getElementById('applock'); if (el) { el.classList.add('out'); setTimeout(() => { if (!locked) el.remove(); }, 260); }
   }
   async function lockBio() {
@@ -832,6 +834,7 @@
     tracked, entry, start, schedule, card, privacy, notifs, bindSettings, homeLine, status, actions,
     get signedIn() { return !!st.session; },
     get locked() { return locked; },
+    onUnlock(f) { if (!locked) f(); else unlockCbs.push(f); },
     get isAdmin() { return !!(st.session && st.session.user && st.session.user.role === 'admin'); },
     admin: {
       users: () => call('/api/admin/users', null, 'GET'),
