@@ -1,16 +1,33 @@
-const CACHE = 'numerika-prospect-v36';
+const CACHE = 'numerika-prospect-v37';
 const SHELL = ['./', './index.html', './app.css', './i18n-en.js', './prefs.js', './fonts/jakarta-latin.woff2', './fonts/jakarta-latin-ext.woff2', './sync.js', './app.js', './space.js', './globe.js', './tex/earth-color.jpg', './tex/earth-relief.jpg', './vendor/d3-array.min.js', './vendor/d3-geo.min.js', './vendor/geo.js', './vendor/countries.js', './vendor/cities.js', './tex/earth-night.jpg', './tex/clouds.jpg', './manifest.webmanifest', './icons/pw-icon-192.png', './icons/pw-icon-512.png', './icons/pw-icon-maskable-512.png', './icons/pw-mark-128.png', './icons/pw-badge-96.png', './icons/pw-orb-128.png', './map.js', './modele-import-prospects.csv'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && !k.startsWith('np-media')).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
+// Démarrage rapide même sur un réseau lent :
+// - la page : réseau d'abord, mais pas plus de 3 s d'attente, sinon la copie gardée ;
+// - les fichiers de cette version (?v=…) : la copie gardée tout de suite ;
+// - le reste (images, polices) : la copie gardée tout de suite, mise à jour en arrière-plan.
+const VER = CACHE.split('-v').pop();
+const put = (req, res) => { if (res && res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); } return res; };
 self.addEventListener('fetch', e => {
-  const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-  // Réseau d'abord (pour recevoir les mises à jour), cache si hors connexion.
-  // Toujours vérifier auprès du serveur (pas de vieux fichier gardé par le navigateur).
-  e.respondWith(fetch(req.mode === 'navigate' ? req : new Request(req, { cache: 'no-cache' })).then(res => {
-    if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-    return res;
-  }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || (req.mode === 'navigate' ? caches.match('./index.html') : undefined))));
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  if (req.mode === 'navigate') {
+    const net = fetch(req).then(res => put(req, res));
+    e.respondWith(new Promise(done => {
+      let over = false; const fall = () => caches.match('./index.html').then(r => { if (r) { over = true; done(r); } });
+      const t = setTimeout(fall, 3000);
+      net.then(r => { clearTimeout(t); if (!over) done(r); }).catch(() => { clearTimeout(t); if (!over) caches.match('./index.html').then(r => done(r || Response.error())); });
+    }));
+    return;
+  }
+  const v = url.searchParams.get('v');
+  if (v && v !== VER) { e.respondWith(fetch(req).then(res => put(req, res)).catch(() => caches.match(req, { ignoreSearch: true }))); return; }
+  e.respondWith(caches.match(req, { ignoreSearch: !!v }).then(hit => {
+    if (hit && v) return hit;
+    const net = fetch(new Request(req, { cache: 'no-cache' })).then(res => put(req, res)).catch(() => hit);
+    if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+    return net;
+  }));
 });
 
 // Notifications envoyées par le serveur (rappels, RDV, paliers, série, équipe)

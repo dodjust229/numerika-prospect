@@ -765,3 +765,10 @@ html.theme-light .lpa-btns button{color:#0b7fb0}
 html.theme-light .lpm-it.danger,html.theme-light .lpa-btns .danger{color:#d93147}
 html.theme-light .lpa-card input,html.theme-light .lpa-card textarea,html.theme-light .lpa-card select{background:#f3f7fd}
 @media (prefers-reduced-motion:reduce){.lpm,.lpm-ghost,.lpm-menu,.lpa,.lpa-card,[data-lp].lp-press{transition:none}}
+
+/* v30 · Fermeture de fiche animée */
+.sheet.hidden.closing{display:block;pointer-events:none}
+.sheet.closing .sheet-panel{animation:downOut .23s cubic-bezier(.4,0,1,1) forwards}
+.sheet.closing .sheet-backdrop{animation:fadeOut .23s ease forwards}
+@keyframes downOut{to{transform:translateY(60px);opacity:0}}
+@keyframes fadeOut{to{opacity:0}}

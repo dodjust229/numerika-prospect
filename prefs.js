@@ -122,9 +122,33 @@
   // Le confirm() natif passe aussi par le dictionnaire.
   const nativeConfirm = window.confirm.bind(window);
   window.confirm = msg => nativeConfirm(lang() === 'en' ? (tr(String(msg)) || msg) : msg);
+  // Confirmation façon iPhone (remplace la fenêtre du navigateur, qui affiche l'adresse du site).
+  const VERBS = /^(Supprimer|Effacer|Retirer|Désactiver|Déconnecter|Te déconnecter|Fusionner|Restaurer)\b/;
+  function ask(msg) {
+    msg = String(msg); const en = lang() === 'en', txt = en ? (tr(msg) || msg) : msg;
+    if (/jsdom/i.test(navigator.userAgent)) return Promise.resolve(nativeConfirm(txt)); // tests automatiques
+    return new Promise(done => {
+      const m = txt.match(/^([^?]*\?)\s+([\s\S]+)$/) || txt.match(/^([^.]*\.)\s+([\s\S]+)$/), title = m ? m[1] : txt, sub = m ? m[2] : '';
+      const v = msg.match(VERBS), final = /définitive/.test(msg), danger = final || (!!v && !/^(Fusionner|Restaurer)/.test(v[1]));
+      const okL = en ? 'OK' : v ? (v[1] === 'Te déconnecter' ? 'Déconnecter' : v[1]) : final ? 'Effacer' : /Continuer \?$/.test(msg) ? 'Continuer' : 'OK';
+      const box = document.createElement('div'); box.className = 'lpa'; box.setAttribute('role', 'alertdialog');
+      const card = document.createElement('div'); card.className = 'lpa-card';
+      const b = document.createElement('b'); b.textContent = title; card.appendChild(b);
+      if (sub) { const s2 = document.createElement('small'); s2.textContent = sub.replace(/\s*Continuer \?$/, ''); if (s2.textContent) card.appendChild(s2); }
+      const row = document.createElement('div'); row.className = 'lpa-btns';
+      const no = document.createElement('button'); no.type = 'button'; no.className = 'lpa-no'; no.textContent = en ? 'Cancel' : 'Annuler';
+      const ok = document.createElement('button'); ok.type = 'button'; ok.className = 'lpa-ok' + (danger ? ' danger' : ''); ok.textContent = okL;
+      row.append(no, ok); card.appendChild(row); box.appendChild(card); document.body.appendChild(box);
+      requestAnimationFrame(() => box.classList.add('in')); ok.focus();
+      const end = r => { box.remove(); document.removeEventListener('keydown', key); done(r); };
+      const key = e => { if (e.key === 'Escape') end(false); };
+      document.addEventListener('keydown', key);
+      no.onclick = () => end(false); ok.onclick = () => end(true); box.onclick = e => { if (e.target === box) end(false); };
+    });
+  }
 
   window.NPPrefs = {
-    theme, lang, loc, L, icon, tr,
+    theme, lang, loc, L, icon, tr, ask,
     setTheme(t) { set(LSK.theme, t); applyTheme(); },
     setLang(l) { set(LSK.lang, l); location.reload(); }
   };

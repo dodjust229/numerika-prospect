@@ -703,16 +703,16 @@
   }
   // Déconnexion : tout est d'abord envoyé au serveur, puis l'appareil est vidé. Le compte se retrouve à la prochaine connexion.
   async function logoutAll() {
-    if (!confirm('Te déconnecter de tous tes appareils, celui-ci compris ?')) return;
+    if (!await NPPrefs.ask('Te déconnecter de tous tes appareils, celui-ci compris ?')) return;
     try { await call('/api/sessions/revoke', { others: true }); } catch (e) { toast(e.code === 'net' ? 'Hors ligne' : e.message); return; }
     return logout(true);
   }
   async function logout(sure) {
-    if (sure !== true && !confirm('Te déconnecter de cet appareil ?')) return;
+    if (sure !== true && !await NPPrefs.ask('Te déconnecter de cet appareil ?')) return;
     for (let i = 0; i < 50 && st.busy; i++) await new Promise(r => setTimeout(r, 200));
     if (await countPending()) await syncNow(false);
     const left = await countPending();
-    if (left && !confirm(`${left} modification${left > 1 ? 's' : ''} pas encore envoyée${left > 1 ? 's' : ''}. Une sauvegarde sera téléchargée avant de vider l'appareil. Continuer ?`)) return;
+    if (left && !await NPPrefs.ask(`${left} modification${left > 1 ? 's' : ''} pas encore envoyée${left > 1 ? 's' : ''}. Une sauvegarde sera téléchargée avant de vider l'appareil. Continuer ?`)) return;
     await pushOff();
     try { await call('/api/logout', {}); } catch (e) {}
     saveSession(null); st.me = null; st.lastErr = '';
@@ -808,7 +808,7 @@
     pklogin: pkLogin,
     async pkadd() { if (await pkAdd()) pkSheet(); },
     pkopen: pkSheet,
-    async pkdel(t) { if (!confirm('Retirer cet appareil ?')) return; try { await call('/api/passkeys/delete', { id: t.dataset.id }); const lk = lockCfg(); if (lk && lk.cred === t.dataset.id) lockOff(); st.me = null; await loadMe(); pkSheet(); } catch (e) { toast(e.message); } },
+    async pkdel(t) { if (!await NPPrefs.ask('Retirer cet appareil ?')) return; try { await call('/api/passkeys/delete', { id: t.dataset.id }); const lk = lockCfg(); if (lk && lk.cred === t.dataset.id) lockOff(); st.me = null; await loadMe(); pkSheet(); } catch (e) { toast(e.message); } },
     lockdelay: lockDelaySheet,
     lockset(t) { const c = lockCfg(); if (c) { c.delay = +t.dataset.d; saveLock(c); } closeSheet(); refreshUi(); },
     logoutall: logoutAll,
@@ -819,12 +819,12 @@
     verifysend: verifySend,
     devices: devicesSheet,
     async devout(t) { try { await call('/api/sessions/revoke', { id: t.dataset.id }); toast('Appareil déconnecté'); devicesSheet(); } catch (e) { toast(e.message); } },
-    async devothers() { if (!confirm('Déconnecter tous tes autres appareils ? Il faudra t\'y reconnecter.')) return; try { await call('/api/sessions/revoke', { others: true }); toast('Autres appareils déconnectés'); devicesSheet(); } catch (e) { toast(e.message); } },
+    async devothers() { if (!await NPPrefs.ask('Déconnecter tous tes autres appareils ? Il faudra t\'y reconnecter.')) return; try { await call('/api/sessions/revoke', { others: true }); toast('Autres appareils déconnectés'); devicesSheet(); } catch (e) { toast(e.message); } },
     delaccount: deleteAccount,
     syncnow: () => !st.session ? openLogin() : st.needsChoice ? showChoice() : syncNow(true),
     async syncsend() { await exportBackup(); await linkTo(true); },
     async syncreplace() {
-      if (!confirm('Les fiches de cet appareil seront remplacées par celles du compte en ligne. La sauvegarde va être téléchargée d\'abord. Continuer ?')) return;
+      if (!await NPPrefs.ask('Les fiches de cet appareil seront remplacées par celles du compte en ligne. La sauvegarde va être téléchargée d\'abord. Continuer ?')) return;
       await exportBackup(); await replaceLocal();
     },
     synclater() { st.needsChoice = 'later'; closeSheet(); }

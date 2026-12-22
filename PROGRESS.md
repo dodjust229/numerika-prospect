@@ -298,3 +298,13 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Confirmations dans une fenêtre façon iPhone. Les suppressions suivent la synchro.
 - Laissé verrouillé : date, heure et résultat d'un appel (le scoring et les statuts en dépendent), numéro de fiche (automatique), adresse e-mail d'un compte (identité de connexion), compte administrateur, chiffres du scoring.
 - Testé : 21 essais (3 passages), toutes les anciennes suites. 2 essais anciens dépendent de l'heure du jour (v17 meilleures heures, t25 série) et échouent aussi sur v28. Cache v36.
+
+## v30 — Relecture complète : ouverture, fluidité, sécurité, transitions, textes (22 déc. 2026)
+- Ouverture : le globe ne calcule plus derrière l'écran d'ouverture ; la 3D (textures, relief) se prépare quand le téléphone est libre. Téléphone lent (processeur ÷4) : bouton d'ouverture en 0,9 s au lieu de 8,3 s.
+- Réseau lent : sw.js ne passe plus par le réseau à chaque fichier. Page : réseau 3 s maximum puis copie gardée ; fichiers de la version (?v=) : copie gardée tout de suite ; images et polices : copie gardée, mise à jour en arrière-plan. Réseau lent + processeur ÷4 : 0,8 s au lieu de 5,8 s.
+- Fluidité : sans 3D, le globe ne tourne plus tout seul et dessine moins d'images (temps occupé sur 5 s : 5,4 s → 0,4 s) ; avec 3D, les contours suivent à 15 images/s pendant la rotation lente.
+- Mise à jour : plus de rechargement en plein travail ; il se fait avant l'ouverture ou quand l'app passe en arrière-plan.
+- Sécurité : l'app refuse de s'afficher dans le cadre d'un autre site ; e-mail échappé dans les fichiers contacts. Serveur relu (sessions, codes, limites d'essais, isolation des comptes, synchro) : rien d'autre à corriger.
+- Transitions : la fiche glisse en se fermant ; toutes les confirmations (15) passent par une fenêtre de l'app au lieu de celle du navigateur.
+- Textes : tutoiement partout dans l'app (les messages aux prospects et le catalogue gardent « vous ») ; phrase retirée de l'écran de connexion.
+- Tests : 14 suites jsdom, photos 14/14, appui long 21/21, ouverture et verrou OK, v30 8/8. Cache v37.

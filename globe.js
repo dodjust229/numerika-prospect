@@ -14,7 +14,7 @@
   var LINKS = [[1.2228, 6.1319], [3.3792, 6.5244], [-0.1870, 5.6037], [2.1098, 13.5116], [-1.5197, 12.3714], [-4.0083, 5.3600], [7.4951, 9.0579]];
   var W = 0, H = 0, M = 0, DPR = 1, GDPR = 1, cur = { r: [-60, -5], k: 0.3, y: 0.42 }, dirty = true, pins = [], drawn = [];
   var focusP = null, focusRoute = '', start = { p: HUB, label: 'Centre de Cotonou' }, onPin = null, tw = null;
-  var mode = 'home', screen = 'home', full = false, glow = 0, glowT = 0, lastDraw = 0, beacon = null;
+  var mode = 'home', screen = 'home', full = false, glow = 0, glowT = 0, lastDraw = 0, lastBase = 0, beacon = null;
   var HOME = function () { return (W >= 960 && W > H * 1.15) ? { r: [-2.3, -7.6], k: 0.38, y: 0.47 } : { r: [-2.3, -7.6], k: 0.52, y: 0.23 }; };
   function setProj(v) { proj.rotate([v.r[0], v.r[1], 0]).scale(v.k * M).translate([W / 2, v.y * H]); }
 
@@ -214,7 +214,7 @@
     c.beginPath(); bpath(benin); c.fillStyle = g3 ? 'rgba(160,145,255,.18)' : 'rgba(150,135,255,.42)'; c.fill();
     c.shadowColor = '#a99bff'; c.shadowBlur = 10; c.strokeStyle = '#a99bff'; c.lineWidth = 1.3; c.stroke(); c.shadowBlur = 0;
     if (!g3) { c.beginPath(); bpath(sphere); c.strokeStyle = 'rgba(110,210,255,.35)'; c.lineWidth = 1.2; c.stroke(); }
-    dirty = false;
+    dirty = false; lastBase = performance.now();
   }
   function vis(p) { var r = proj.rotate(); return d3.geoDistance(p, [-r[0], -r[1]]) < Math.PI / 2 - .02; }
   function arc(a, b, t0, now) {
@@ -330,14 +330,15 @@
   function frame(now) {
     raf = 0;
     if (paused) return;
+    if (document.body.classList.contains('pre-entry')) { setTimeout(kick, 400); return; } /* caché derrière l'ouverture : rien à dessiner */
     var idle = !tw && !drag && !full && mode !== 'focus';
-    if (idle && screen !== 'home' && now - lastDraw < 60) { loop(); return; } /* écrans de travail : ~16 images/s, juste une présence */
+    if (idle && now - lastDraw < (screen !== 'home' ? (glReady() ? 60 : 125) : (glReady() ? 0 : 45))) { loop(); return; } /* écrans de travail : juste une présence ; sans 3D, moins d'images */
     var dt = Math.min(.25, (now - (lastDraw || now)) / 1000); lastDraw = now;
     if (tw) {
       var e = Math.min(1, (now - tw.t0) / tw.ms), s = e < .5 ? 4 * e * e * e : 1 - Math.pow(-2 * e + 2, 3) / 2;
       cur = { r: [tw.a.r[0] + (tw.b.r[0] - tw.a.r[0]) * s, tw.a.r[1] + (tw.b.r[1] - tw.a.r[1]) * s], k: Math.exp(Math.log(tw.a.k) + (Math.log(tw.b.k) - Math.log(tw.a.k)) * s - tw.dip * Math.sin(Math.PI * s)), y: tw.a.y + (tw.b.y - tw.a.y) * s };
       dirty = true; if (e >= 1) { var nx = tw.next; tw = null; if (nx) nx(); }
-    } else if (idle && mode === 'home' && !reduce) { cur.r[0] -= (screen === 'home' ? .7 : .35) * dt; dirty = true; }
+    } else if (idle && mode === 'home' && !reduce && glReady()) { cur.r[0] -= (screen === 'home' ? .7 : .35) * dt; if (now - lastBase > (glReady() ? 66 : 110)) dirty = true; } /* rotation lente : les contours suivent à ~15 images/s, invisible à l'œil */
     glow = glowT ? Math.max(0, 1 - (now - glowT) / 1800) : 0;
     if (dirty) drawBase(); else setProj(cur);
     if (glReady()) drawGL(now);
@@ -476,7 +477,8 @@
   }
   btn.addEventListener('click', function () { toggleFull(!full); });
 
-  initGL();
+  /* La 3D (textures, relief) se prépare quand le téléphone souffle, pour ne pas freiner l'ouverture */
+  if (window.requestIdleCallback) requestIdleCallback(initGL, { timeout: 1800 }); else setTimeout(initGL, 600);
   size();
   addEventListener('resize', function () { size(); kick(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) kick(); });

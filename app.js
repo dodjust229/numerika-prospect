@@ -224,17 +224,17 @@ const stamp = () => localISO(new Date()).replace('T', '_').replace(':', 'h');
 const isLocked = () => !!(window.NPSync && NPSync.enabled && !NPSync.signedIn);
 const MOTIV = [
   "Chaque appel est une nouvelle opportunité. Aujourd'hui, faisons avancer les choses.",
-  'Le client de demain attend peut-être votre appel de ce matin.',
-  'Un « non » vous rapproche du prochain « oui ». On décroche ?',
+  'Le client de demain attend peut-être ton appel de ce matin.',
+  'Un « non » te rapproche du prochain « oui ». On décroche ?',
   "Les grandes ventes commencent par une simple conversation.",
-  'Votre territoire est prêt. À vous de le conquérir.',
+  'Ton territoire est prêt. À toi de le conquérir.',
   "La régularité bat le talent quand le talent ne décroche pas.",
   'Chaque prospect appelé est une porte qui s\'ouvre.',
   "Aujourd'hui, une seule mission : transformer les contacts en clients.",
   'Le meilleur moment pour appeler, c\'est maintenant.',
-  'Derrière chaque numéro, une entreprise qui a besoin de vous.',
+  'Derrière chaque numéro, une entreprise qui a besoin de toi.',
   'Petits appels, grands résultats. On commence ?',
-  "Votre prochain client n'attend qu'un coup de fil."
+  "Ton prochain client n'attend qu'un coup de fil."
 ];
 function nextMotiv() {
   let st = null; try { st = JSON.parse(localStorage.getItem('np-motiv') || 'null'); } catch (e) {}
@@ -253,7 +253,6 @@ function viewGate() {
     <p class="gate-line">${esc(nextMotiv())}</p>
     <button class="gate-cta" data-act="authlogin">${NPPrefs.icon('user')}<span>Se connecter</span></button>
     <button class="gate-alt" data-act="authsignup">Créer un compte</button>
-    <p class="gate-note">${NPPrefs.icon('lock')}Vos prospects restent protégés : rien ne s'affiche sans connexion.</p>
   </div></section>`;
 }
 let wasLocked = null;
@@ -455,7 +454,7 @@ function dupGroups() {
 async function mergeDups() {
   const groups = dupGroups(); if (!groups.length) return toast('Aucun doublon');
   const n = groups.reduce((a, g) => a + g.length - 1, 0);
-  if (!confirm(`Fusionner ${n} doublon${n > 1 ? 's' : ''} ? Les appels et les infos sont regroupés sur une seule fiche.`)) return;
+  if (!await NPPrefs.ask(`Fusionner ${n} doublon${n > 1 ? 's' : ''} ? Les appels et les infos sont regroupés sur une seule fiche.`)) return;
   for (const g of groups) {
     g.sort((a, b) => callsOf(b.id).length - callsOf(a.id).length || (a.createdAt || '').localeCompare(b.createdAt || ''));
     const keep = g[0];
@@ -509,11 +508,11 @@ function homeData() {
 }
 function homeGreeting(h) {
   const n = S.userName ? `, ${esc(S.userName)}` : '', goal = goalToday(), c = h.callsToday, hr = new Date().getHours();
-  if (h.late) return h.late > 1 ? `${h.late} rappels vous attendent${n}. On s'y met ?` : `Un rappel vous attend${n}. On s'y met ?`;
+  if (h.late) return h.late > 1 ? `${h.late} rappels t'attendent${n}. On s'y met ?` : `Un rappel t'attend${n}. On s'y met ?`;
   if (c >= goal) return `Objectif atteint${n} ! Chaque appel en plus est un bonus.`;
   if (c > 0) return `Déjà ${c} appel${c > 1 ? 's' : ''}${n}. Plus que ${goal - c} pour l'objectif.`;
-  if (hr < 12) return `Belle journée qui commence${n}. Votre prochain client est peut-être au premier appel.`;
-  if (hr < 18) return `Prêt à décrocher votre prochain client${n} ?`;
+  if (hr < 12) return `Belle journée qui commence${n}. Ton prochain client est peut-être au premier appel.`;
+  if (hr < 18) return `Prêt à décrocher ton prochain client${n} ?`;
   return `Bonsoir${n}. On prépare les appels de demain ?`;
 }
 function viewHome() {
@@ -536,7 +535,7 @@ function viewHome() {
         ${tile('cb', 'bell', h.callbacks.length, 'Rappels en attente', h.late ? `${h.late} en retard` : 'aucun en retard', h.late ? 'late' : '')}
       </div>
       <button class="card h-perf" data-hw="perf">
-        <div class="h-perf-head"><span>Vos 7 derniers jours</span><small>Voir les stats ${I('arrow')}</small></div>
+        <div class="h-perf-head"><span>Tes 7 derniers jours</span><small>Voir les stats ${I('arrow')}</small></div>
         <div class="h-perf-body">
           <div class="h-perf-kpis">
             <div><b>${h.week.calls}</b><small>appels</small></div>
@@ -558,7 +557,7 @@ function openPeople(title, sub, arr, empty) {
 function homeOpen(k) {
   const h = homeData();
   if (k === 'calls') { S.statPeriod = '1'; return openStatList('calls'); }
-  if (k === 'todo') return openPeople('Prospects à contacter', 'Pas encore appelés', h.todo.sort((a, b) => a.num - b.num), 'Tous vos prospects ont été appelés.');
+  if (k === 'todo') return openPeople('Prospects à contacter', 'Pas encore appelés', h.todo.sort((a, b) => a.num - b.num), 'Tous tes prospects ont été appelés.');
   if (k === 'rdv') return openPeople('Prochains rendez-vous', 'Du plus proche au plus lointain', h.rdvs, 'Aucun rendez-vous programmé.');
   if (k === 'cb') return openPeople('Rappels en attente', 'Les retards en premier', h.callbacks, 'Aucun rappel en attente.');
   if (k === 'perf') { S.statPeriod = '7'; S.tab = 'stats'; render(); window.scrollTo(0, 0); }
@@ -914,7 +913,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v29</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v30</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -944,7 +943,7 @@ function viewData() {
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v29 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v30 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -1053,7 +1052,7 @@ function sendReport(days) {
 }
 
 /* ---------- Feuilles (sheets) ---------- */
-function openSheet(html) { S.openId = null; if (!(history.state && history.state.sheet)) history.pushState({ tab: S.tab, sheet: true }, '', '#' + S.tab); $('#sheetBody').innerHTML = html; const s = $('#sheet'); s.classList.remove('hidden'); s.setAttribute('aria-hidden', 'false'); $('.sheet-panel').scrollTop = 0; }
+function openSheet(html) { clearTimeout(sheetT); $('#sheet').classList.remove('closing'); S.openId = null; if (!(history.state && history.state.sheet)) history.pushState({ tab: S.tab, sheet: true }, '', '#' + S.tab); $('#sheetBody').innerHTML = html; const s = $('#sheet'); s.classList.remove('hidden'); s.setAttribute('aria-hidden', 'false'); $('.sheet-panel').scrollTop = 0; }
 /* ---------- Globe : réagit au travail (onde à chaque appel, anneau aux paliers) ---------- */
 const PIN_COLORS = { rdvev: '#e2c05c', qualifie: '#5fd3c8', nouveau: '#8b909a', pasjoint: '#8b909a', rappeler: '#8b909a', invalide: '#8b909a', interesse: '#62c792', grille: '#e2c05c', rdv: '#7aa2e8', client: '#62c792', paye: '#a98fe6', pasinteresse: '#e5747e', equipe: '#e5747e' };
 function globeReact(p, before, after) {
@@ -1100,7 +1099,17 @@ function openZone(label) {
     <button class="btn ghost block" style="margin-top:10px" data-close>Fermer</button>`);
   if (z && window.NPGlobe) NPGlobe.focus(z);
 }
-function hideSheet() { const s = $('#sheet'); s.classList.add('hidden'); s.setAttribute('aria-hidden', 'true'); $('#sheetBody').innerHTML = ''; S.openId = null; saveView(); if (window.NPGlobe) NPGlobe.home(); }
+// Fermeture animée : la fiche glisse vers le bas ; « hidden » est posé tout de suite pour le reste du code.
+let sheetT = 0;
+function hideSheet() {
+  const s = $('#sheet'), was = !s.classList.contains('hidden');
+  s.classList.add('hidden'); s.setAttribute('aria-hidden', 'true'); S.openId = null; saveView(); if (window.NPGlobe) NPGlobe.home();
+  clearTimeout(sheetT);
+  const still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!was || still) { s.classList.remove('closing'); $('#sheetBody').innerHTML = ''; return; }
+  s.classList.add('closing');
+  sheetT = setTimeout(() => { s.classList.remove('closing'); if (s.classList.contains('hidden')) $('#sheetBody').innerHTML = ''; }, 230);
+}
 function closeSheet() { hideSheet(); if (history.state && history.state.sheet) navBackStart(); }
 
 /* ---------- Navigation : bouton Retour et reprise au même écran ---------- */
@@ -1537,7 +1546,7 @@ function openProspect(id) {
   $('#btnDelP').onclick = () => askDel(`Supprimer « ${p.name} » ?`, calls.length ? `Avec ses ${calls.length} appel${calls.length > 1 ? 's' : ''}.` : '', () => delProspect(p));
   document.querySelectorAll('[data-delcall]').forEach(b => b.onclick = async ev => {
     ev.stopPropagation();
-    if (!confirm('Supprimer cet appel du journal ?')) return;
+    if (!await NPPrefs.ask('Supprimer cet appel du journal ?')) return;
     await del('calls', b.dataset.delcall); S.calls = S.calls.filter(c => c.id !== b.dataset.delcall);
     await recompute(p); openProspect(p.id); render();
   });
@@ -1872,7 +1881,7 @@ function findDup(r, dom = r.domain) {
 }
 async function restoreBackup(j) {
   const n = (j.prospects || []).length, c = (j.calls || []).length;
-  if (!confirm(`Restaurer la sauvegarde du ${j.exportedAt ? fmtWhen(j.exportedAt) : '?'} (${n} prospects, ${c} appels) ? Les fiches de même identifiant seront remplacées, les autres sont gardées.`)) return;
+  if (!await NPPrefs.ask(`Restaurer la sauvegarde du ${j.exportedAt ? fmtWhen(j.exportedAt) : '?'} (${n} prospects, ${c} appels) ? Les fiches de même identifiant seront remplacées, les autres sont gardées.`)) return;
   await putMany('prospects', j.prospects || []); await putMany('calls', j.calls || []);
   if (j.domains) { j.domains.forEach(d => { if (!S.domains.includes(d)) S.domains.push(d); }); await saveDomains(); }
   await loadAll();
@@ -1889,7 +1898,7 @@ function vcard(list) {
     const fn = contactName(p);
     return ['BEGIN:VCARD', 'VERSION:3.0', `N:${vEsc(fn)};;;;`, `FN:${vEsc(fn)}`, `ORG:${vEsc(p.name)}`,
       ...p.phones.map(n => `TEL;TYPE=WORK,VOICE:${vcfTel(n)}`),
-      ...(p.email ? [`EMAIL;TYPE=WORK:${p.email}`] : []),
+      ...(p.email ? [`EMAIL;TYPE=WORK:${vEsc(p.email)}`] : []),
       `CATEGORIES:Prospects Pulse Work,${vEsc(p.domain)}`,
       `NOTE:${vEsc(`${p.domain}${p.city ? ' · ' + p.city : ''} · ajouté depuis Pulse Work`)}`,
       'END:VCARD'].join('\r\n');
@@ -1925,8 +1934,8 @@ function exportCallsCsv() {
 }
 async function wipeAll() {
   const all = window.NPSync && NPSync.signedIn;
-  if (!confirm(all ? 'Effacer TOUS les prospects et tous les appels, sur ce téléphone ET sur ton compte (donc sur tous tes appareils) ?' : 'Effacer TOUS les prospects et tous les appels de ce téléphone ?')) return;
-  if (!confirm('Dernière confirmation : as-tu fait une sauvegarde ? Cette action est définitive.')) return;
+  if (!await NPPrefs.ask(all ? 'Effacer TOUS les prospects et tous les appels, sur ce téléphone ET sur ton compte (donc sur tous tes appareils) ?' : 'Effacer TOUS les prospects et tous les appels de ce téléphone ?')) return;
+  if (!await NPPrefs.ask('Dernière confirmation : as-tu fait une sauvegarde ? Cette action est définitive.')) return;
   // Suppression fiche par fiche : les autres appareils reçoivent aussi l'effacement.
   await write('calls', S.calls.map(c => ({ k: c.id, del: true }))); await write('prospects', S.prospects.map(p => ({ k: p.id, del: true }))); await saveMeta('seq', 0);
   S.prospects = []; S.calls = []; S.seq = 0; render(); toast('Tout est effacé');
@@ -2049,7 +2058,7 @@ function openSaleEdit(id, saleId, modId) {
     else if (p.client.state !== 'gagne') p.client.state = 'gagne';
     await saveP(p); openProspect(p.id); render(); toast(isAdmin() ? 'Vente enregistrée ✓' : `Vente enregistrée · commission ${money(amount * RATE_SELLER)}`);
   };
-  if ($('#slDel')) $('#slDel').onclick = async () => { if (!confirm('Supprimer cette vente ?')) return; p.sales = (p.sales || []).filter(x => x.id !== s.id); await saveP(p); openProspect(p.id); render(); toast('Vente supprimée'); };
+  if ($('#slDel')) $('#slDel').onclick = async () => { if (!await NPPrefs.ask('Supprimer cette vente ?')) return; p.sales = (p.sales || []).filter(x => x.id !== s.id); await saveP(p); openProspect(p.id); render(); toast('Vente supprimée'); };
 }
 /* Meilleures heures : taux de décroché par heure (30 derniers jours, sinon tout le journal) */
 function bestHours() {
@@ -2151,7 +2160,7 @@ function openModEdit(id) {
       items: $('#mdItems').value.split('\n').map(x => x.trim()).filter(Boolean), avail: $('#mdAv').checked });
     await store(m.id ? catalog().map(x => x.id === m.id ? row : x) : [...catalog(), row]); toast('Catalogue mis à jour ✓');
   };
-  if ($('#mdDel')) $('#mdDel').onclick = async () => { if (!confirm(`Retirer « ${m.name} » du catalogue ? Les ventes déjà enregistrées restent.`)) return; await store(catalog().filter(x => x.id !== m.id)); toast('Prestation retirée'); };
+  if ($('#mdDel')) $('#mdDel').onclick = async () => { if (!await NPPrefs.ask(`Retirer « ${m.name} » du catalogue ? Les ventes déjà enregistrées restent.`)) return; await store(catalog().filter(x => x.id !== m.id)); toast('Prestation retirée'); };
 }
 // Scoring : chiffres réels de la période (appels du journal, ventes enregistrées sur les fiches).
 function salesIn(r) {
@@ -2235,12 +2244,12 @@ async function openMember(id) {
     </div>`;
 }
 async function teamOut(id) {
-  const u = teamUsers.find(x => x.id === id); if (!u || !confirm(`Déconnecter ${who(u)} de tous ses appareils ?`)) return;
+  const u = teamUsers.find(x => x.id === id); if (!u || !await NPPrefs.ask(`Déconnecter ${who(u)} de tous ses appareils ?`)) return;
   try { await NPSync.admin.logoutAll(id); toast('Déconnecté partout ✓'); } catch (e) { toast(e.code === 'net' ? 'Hors ligne' : e.message); }
 }
 async function teamState(id) {
   const u = teamUsers.find(x => x.id === id); if (!u) return;
-  const off = !u.disabled; if (off && !confirm(`Désactiver le compte de ${who(u)} ? Il est déconnecté partout et ne peut plus se connecter.`)) return;
+  const off = !u.disabled; if (off && !await NPPrefs.ask(`Désactiver le compte de ${who(u)} ? Il est déconnecté partout et ne peut plus se connecter.`)) return;
   try { await NPSync.admin.state(id, off); u.disabled = off; toast(off ? 'Compte désactivé' : 'Compte réactivé ✓'); openMember(id); } catch (e) { toast(e.code === 'net' ? 'Hors ligne' : e.message); }
 }
 function openTeamName(id) {
@@ -2293,6 +2302,8 @@ function openTeamPass(id, email) {
 
 /* ---------- Démarrage ---------- */
 (async function init() {
+  // Jamais affichée dans le cadre d'un autre site (protection contre le « clic piégé »).
+  if (window.top !== window.self) { document.body.innerHTML = ''; try { window.top.location = window.location.href; } catch (e) {} return; }
   const inviteHash = /^#invite=/.test(location.hash) ? location.hash : ''; // lien d'invitation : lu une fois puis retiré de l'adresse
   const qrHash = /^#qr=/.test(location.hash) ? location.href : ''; // QR code d'un ordinateur scanné avec l'appareil photo
   if (window.NPGlobe) { NPGlobe.onPin(selection => Array.isArray(selection) ? openGlobeGroup(selection) : openProspect(selection)); if (geoOn()) useGeo(false); }
@@ -2327,9 +2338,15 @@ function openTeamPass(id, email) {
   if ('serviceWorker' in navigator) {
     // Appui sur une notification : l'app déjà ouverte va à l'écran concerné.
     navigator.serviceWorker.addEventListener('message', e => { const t = e.data && typeof e.data.goto === 'string' ? e.data.goto.replace('#', '') : ''; if (TABS.includes(t) && !isLocked() && entered) { S.tab = t; history.pushState({ tab: t }, '', '#' + t); render(); window.scrollTo(0, 0); } });
-    // Une nouvelle version prend la main : on recharge une fois pour l'afficher tout de suite.
+    // Une nouvelle version prend la main : on recharge une fois pour l'afficher.
     let reloaded = false; const hadCtrl = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded && $('#sheet').classList.contains('hidden')) { reloaded = true; location.reload(); } });
+    // Jamais en plein travail : tout de suite si l'espace n'est pas encore ouvert, sinon dès que l'app passe en arrière-plan.
+    const reloadNow = () => { if (!reloaded) { reloaded = true; location.reload(); } };
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtrl || reloaded) return;
+      if (!entered || isLocked()) return reloadNow();
+      document.addEventListener('visibilitychange', () => { if (document.hidden) reloadNow(); });
+    });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); }); }).catch(() => {});
   }
   if (window.NPSync) {
