@@ -268,3 +268,12 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Textes : salutation selon l'heure et les fêtes ; un fait fort du compte en titre (série, palier, clients, RDV, appels) ; une phrase de saison en dessous (avant Noël, Noël, fin d'année, nouvel an, lundi, vendredi, week-end) ; chiffres positifs seulement, l'objectif du jour en complément.
 - Transitions : l'ouverture sort (fondu + léger zoom), puis le tableau de bord entre. « Accéder à mon espace » n'apparaît qu'une fois : le bouton de l'accueil devient « Lancer les appels », celui de l'invitation « Activer mon compte ».
 - Cache sw v33. Tests : gate 16/16, v24 13/13, v18 31/31, tous les autres OK ; parcours réel capturé dans Chrome (écran 390 px).
+
+## v27 — Fond spatial vivant (22 déc. 2026)
+- Nouveau fond `space.js` (canvas 2D) derrière le globe 3D, qui reste identique avec toutes ses fonctions.
+- Couleurs propres à l'app (cyan, bleu, violet), pas celles du portfolio.
+- Ambiance selon l'heure : nuit (0–5 h), matin (5–11 h), après-midi (11–17 h), soir (17–20 h), nuit (20 h–24 h). Fondu de 3 s au changement, vérifié chaque minute.
+- Étoiles qui scintillent, étoile filante de temps en temps (sauf l'après-midi), aurores la nuit. 30 i/s max, en pause si l'app est cachée ou avant l'entrée ; image fixe si « réduire les animations ».
+- Thème clair : le fond spatial reste sur l'accueil, il disparaît sur les pages de travail.
+- Cache v34, ?v=34.
+- Testé : toutes les suites jsdom, parcours d'ouverture réel, ambiance par heure (3 h, 6 h, 12 h, 18 h, 22 h). Pas encore vu sur un vrai téléphone.

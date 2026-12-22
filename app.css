@@ -670,3 +670,9 @@ body.pre-entry #globe,body.pre-entry #globe-gl{opacity:0}
 @keyframes floorIn{to{opacity:.55}}
 .bm-sub{margin:-6px auto 16px;max-width:330px;font-size:15.5px;line-height:1.45;color:#c9dcf2;font-weight:500}
 .boot-core.ws .bm-sub{opacity:0}.boot.run .boot-core.ws .bm-sub{animation:upIn .55s 2.1s forwards}
+
+/* v27 · Fond spatial vivant derrière le globe (space.js), ambiance selon l'heure */
+#space{position:fixed;inset:0;z-index:0;display:block;pointer-events:none;transition:opacity .6s ease}
+body.pre-entry #space{opacity:0}
+html.theme-light body:not(.is-home) #space{opacity:0}
+body.no-globe #space{opacity:.55}
