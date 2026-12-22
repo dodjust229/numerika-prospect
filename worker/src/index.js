@@ -567,6 +567,85 @@ async function pkList(req, env, user) {
   return json(req, env, 200, { passkeys: results.map(r => ({ id: r.id, name: r.name, publicKey: r.pubkey, alg: r.alg, createdAt: r.created_at, lastUsed: r.last_used || 0 })) });
 }
 // Déverrouillage de l'app par mot de passe (secours de l'empreinte) : vérifie sans créer de session ; 10 erreurs = 15 min d'attente.
+/* ---------- v28 : images publiques du site de l'entreprise (logo et photos) pour la fiche contact ---------- */
+const MEDIA_HOST = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/;
+let MEDIA_DEV = false; // tests locaux seulement (variable MEDIA_DEV), jamais en ligne
+function mediaUrl(s, base) {
+  let u; try { u = new URL(String(s || '').trim(), base); } catch (e) { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  const h = u.hostname.toLowerCase();
+  if (MEDIA_DEV && h === '127.0.0.1') return u;
+  if (!MEDIA_HOST.test(h) || /(^|\.)(localhost|local|internal|lan|home|arpa|test|invalid)$/.test(h) || /workers\.dev$/.test(h)) return null;
+  if (u.port && u.port !== '80' && u.port !== '443') return null;
+  u.username = ''; u.password = ''; u.hash = '';
+  return u;
+}
+async function readCapped(res, max) {
+  const r = res.body.getReader(); const parts = []; let n = 0;
+  for (;;) { const { done, value } = await r.read(); if (done) break; n += value.length; if (n > max) { try { r.cancel(); } catch (e) {} return null; } parts.push(value); }
+  const out = new Uint8Array(n); let o = 0; for (const x of parts) { out.set(x, o); o += x.length; } return out;
+}
+const MEDIA_UA = 'Mozilla/5.0 (compatible; PulseWork/1.0; fiche contact)';
+const attr = (tag, name) => { const m = tag.match(new RegExp('\\s' + name + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i')); return m ? (m[1] ?? m[2] ?? m[3] ?? '').replace(/&amp;/g, '&').trim() : ''; };
+const BAD_IMG = /(sprite|pixel|spacer|blank|loader|loading|placeholder|avatar|gravatar|emoji|icon-|\/icons?\/|flag|badge|tripadvisor|facebook|instagram|twitter|linkedin|youtube|pinterest|tiktok|whatsapp|google|paypal|visa|mastercard|cookie|captcha|wp-includes|\.gif(\?|$))/i;
+async function mediaSite(req, env, url) {
+  MEDIA_DEV = env.MEDIA_DEV === '1';
+  const u = mediaUrl(url.searchParams.get('u'));
+  if (!u) return err(req, env, 400, 'bad_url', 'Adresse invalide.');
+  if (u.protocol === 'http:' && !MEDIA_DEV) u.protocol = 'https:';
+  let res, html, base;
+  for (const tryU of [u.href, u.href.replace('https:', 'http:')]) {
+    try {
+      res = await fetch(tryU, { redirect: 'follow', headers: { 'User-Agent': MEDIA_UA, 'Accept': 'text/html,*/*;q=0.5', 'Accept-Language': 'fr,en;q=0.6' }, signal: AbortSignal.timeout(8000) });
+      if (!res.ok || !/html/i.test(res.headers.get('content-type') || 'text/html')) { res = null; continue; }
+      const b = await readCapped(res, 1500000); if (!b) { res = null; continue; }
+      html = new TextDecoder().decode(b); base = mediaUrl(res.url) ? res.url : tryU; break;
+    } catch (e) { res = null; }
+  }
+  if (!html) return json(req, env, 200, { ok: false, logo: '', photos: [] });
+  const abs = s => { if (!s || /^data:/i.test(s)) return ''; const x = mediaUrl(s, base); return x ? x.href : ''; };
+  const big = set => { if (!set) return ''; let best = '', bw = 0; for (const part of set.split(',')) { const [src, w] = part.trim().split(/\s+/); const n = parseInt(w) || 1; if (n >= bw) { bw = n; best = src; } } return best; };
+  let logo = '', touch = '', icon = '', iconSize = 0; const photos = [];
+  const add = s => { const a = abs(s); if (a && !BAD_IMG.test(a) && !/logo|\/plugins\/|\.svg(\?|$)/i.test(a) && !photos.includes(a) && a !== logo) photos.push(a); };
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const k = (attr(m[0], 'property') || attr(m[0], 'name')).toLowerCase();
+    if (['og:image', 'og:image:secure_url', 'og:image:url', 'twitter:image', 'twitter:image:src'].includes(k)) add(attr(m[0], 'content'));
+  }
+  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+    const rel = attr(m[0], 'rel').toLowerCase(), href = abs(attr(m[0], 'href')); if (!href) continue;
+    if (rel.includes('apple-touch-icon') && !touch) touch = href;
+    else if (/(^|\s)icon(\s|$)/.test(rel)) { const n = parseInt((attr(m[0], 'sizes').match(/\d+/) || [0])[0]); if (n >= 96 && n > iconSize) { iconSize = n; icon = href; } }
+  }
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const t = m[0], src = attr(t, 'data-src') || attr(t, 'data-lazy-src') || big(attr(t, 'data-srcset')) || big(attr(t, 'srcset')) || attr(t, 'src');
+    const meta = (src + ' ' + attr(t, 'alt') + ' ' + attr(t, 'class') + ' ' + attr(t, 'id')).toLowerCase();
+    if (/logo/.test(meta)) { if (!logo) { const a = abs(src); if (a && !/\.gif(\?|$)/i.test(a)) logo = a; } continue; }
+    const w = parseInt(attr(t, 'width')) || 0, h = parseInt(attr(t, 'height')) || 0;
+    if ((w && w < 220) || (h && h < 160)) continue;
+    add(src); if (photos.length >= 10) break;
+  }
+  if (photos.length < 6) for (const m of html.replace(/&quot;|&#0?34;/g, '"').replace(/&#0?39;/g, "'").matchAll(/background(?:-image)?\s*:\s*url\(\s*['"]?([^'")]+)['"]?\s*\)/gi)) { add(m[1]); if (photos.length >= 10) break; }
+  return json(req, env, 200, { ok: true, site: base, logo: touch || logo || icon, photos: photos.slice(0, 8) });
+}
+async function mediaImg(req, env, url) {
+  MEDIA_DEV = env.MEDIA_DEV === '1';
+  const u = mediaUrl(url.searchParams.get('u'));
+  if (!u) return err(req, env, 400, 'bad_url', 'Adresse invalide.');
+  const key = new Request('https://media-cache.pulse/' + encodeURIComponent(u.href));
+  const cache = caches.default;
+  let hit = await cache.match(key);
+  if (!hit) {
+    let res; try { res = await fetch(u.href, { redirect: 'follow', headers: { 'User-Agent': MEDIA_UA, 'Accept': 'image/avif,image/webp,image/*;q=0.8' }, signal: AbortSignal.timeout(10000) }); } catch (e) { return err(req, env, 502, 'media_fail', 'Image indisponible.'); }
+    const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!res.ok || !/^image\/(jpeg|jpg|png|webp|avif|gif|svg\+xml|x-icon|vnd\.microsoft\.icon)$/.test(type)) return err(req, env, 502, 'media_fail', 'Image indisponible.');
+    const b = await readCapped(res, 6 * 1024 * 1024); if (!b) return err(req, env, 413, 'too_big', 'Image trop lourde.');
+    hit = new Response(b, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=604800' } });
+    try { await cache.put(key, hit.clone()); } catch (e) {}
+  }
+  const h = new Headers({ 'Content-Type': hit.headers.get('content-type') || 'application/octet-stream', 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'Content-Disposition': 'inline; filename="image"', ...cors(req, env) });
+  return new Response(hit.body, { status: 200, headers: h });
+}
+
 async function unlock(req, env, user) {
   const b = await readBody(req), key = 'unlock:' + user.id;
   const att = await env.DB.prepare('SELECT fails, locked_until FROM login_attempts WHERE email = ?').bind(key).first();
@@ -917,6 +996,8 @@ export default {
       if (post && p === '/api/push/unsub') return await pushUnsub(req, env, user);
       if (p === '/api/push/prefs') return await pushPrefs(req, env, user);
       if (p === '/api/qr/info' && req.method === 'GET') return await qrInfo(req, env, url);
+      if (p === '/api/media/site' && req.method === 'GET') return await mediaSite(req, env, url);
+      if (p === '/api/media/img' && req.method === 'GET') return await mediaImg(req, env, url);
       if (post && p === '/api/qr/decide') return await qrDecide(req, env, user);
       if (p.startsWith('/api/admin/')) {
         if (user.role !== 'admin') return err(req, env, 403, 'forbidden', "Réservé à l'administrateur.");

@@ -24,7 +24,8 @@
   const saveSession = s => { st.session = s; try { s ? localStorage.setItem(LS, JSON.stringify(s)) : localStorage.removeItem(LS); } catch (e) {} };
 
   /* ---------- Suivi des modifications (appelé par les écritures de l'app) ---------- */
-  function tracked(store, key) { return store === 'prospects' || store === 'calls' || (store === 'meta' && SYNC_META.includes(key)); }
+  // v28 : « ph:… » = photo prise sur le téléphone pour une fiche (une par ligne, suit le compte).
+  function tracked(store, key) { return store === 'prospects' || store === 'calls' || (store === 'meta' && (SYNC_META.includes(key) || String(key).startsWith('ph:'))); }
   // Horloge qui ne recule jamais (deux écritures dans la même milliseconde restent ordonnées).
   let lastU = 0; const tick = () => (lastU = Math.max(Date.now(), lastU + 1));
   function entry(store, key, deleted) { return { k: KIND[store] + ':' + key, kind: KIND[store], id: key, u: tick(), deleted: !!deleted }; }
@@ -68,7 +69,7 @@
       const ob = t.objectStore('outbox'); ob.clear();
       t.objectStore('prospects').getAll().onsuccess = e => e.target.result.forEach(p => ob.put(entry('prospects', p.id)));
       t.objectStore('calls').getAll().onsuccess = e => e.target.result.forEach(c => ob.put(entry('calls', c.id)));
-      t.objectStore('meta').getAll().onsuccess = e => e.target.result.forEach(m => { if (SYNC_META.includes(m.key)) ob.put(entry('meta', m.key)); });
+      t.objectStore('meta').getAll().onsuccess = e => e.target.result.forEach(m => { if (SYNC_META.includes(m.key) || String(m.key).startsWith('ph:')) ob.put(entry('meta', m.key)); });
     });
   }
 
@@ -833,6 +834,15 @@
   window.NPSync = {
     tracked, entry, start, schedule, card, privacy, notifs, bindSettings, homeLine, status, actions,
     get signedIn() { return !!st.session; },
+    // v28 : logo et photos publiques du site de l'entreprise (via le serveur, jamais Google).
+    mediaSite: u => call('/api/media/site?u=' + encodeURIComponent(u), null, 'GET'),
+    async mediaImg(u) {
+      const base = api(); if (!base || !st.session) throw Object.assign(new Error('off'), { code: 'off' });
+      let res; try { res = await fetch(base + '/api/media/img?u=' + encodeURIComponent(u), { headers: { Authorization: 'Bearer ' + st.session.token } }); }
+      catch (e) { throw Object.assign(new Error('net'), { code: 'net' }); }
+      if (!res.ok) throw Object.assign(new Error('media ' + res.status), { status: res.status });
+      return res.blob();
+    },
     get locked() { return locked; },
     onUnlock(f) { if (!locked) f(); else unlockCbs.push(f); },
     get isAdmin() { return !!(st.session && st.session.user && st.session.user.role === 'admin'); },

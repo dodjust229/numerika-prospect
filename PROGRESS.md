@@ -277,3 +277,13 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Thème clair : le fond spatial reste sur l'accueil, il disparaît sur les pages de travail.
 - Cache v34, ?v=34.
 - Testé : toutes les suites jsdom, parcours d'ouverture réel, ambiance par heure (3 h, 6 h, 12 h, 18 h, 22 h). Pas encore vu sur un vrai téléphone.
+
+## v28 — Photos dans la fiche contact (22 déc. 2026)
+- Google Maps : ses photos ne peuvent pas être gardées (règles Google, attribution obligatoire) et passent par une API payante avec carte bancaire. Non utilisé.
+- Serveur : `/api/media/site?u=` lit la page d'accueil publique du site de l'entreprise (logo : apple-touch-icon, logo, grande icône ; photos : og:image, grandes images, fonds) ; `/api/media/img?u=` sert l'image (session requise, adresses privées refusées, 6 Mo max, type image seulement, CSP sandbox).
+- Fiche : bandeau de photos du site, photo de profil (logo entier, sinon 1re photo, sinon initiales sur dégradé), lien du site, photo en grand avec lien du site, retirer une photo.
+- Photos prises sur le téléphone : profil dans la fiche (256 px), photos du lieu en lignes « ph:… » à part (≤ 56 Ko chacune, 6 max), synchronisées.
+- Copies réduites gardées sur l'appareil (Cache Storage np-media-v1, 500 max), donc visibles hors ligne. Seules les adresses vont au compte.
+- Liste et « Prochain prospect » : photo de profil.
+- Import : site lu une fois par fiche (au plus une fois par mois). « page Jimdo », « mariages.net »… ne sont pas pris pour un site.
+- Testé : 16 tests serveur (dont adresses refusées), 14 tests du parcours (import des 20 lieux, Duby avec ses vraies images, hors ligne, synchro, thème clair), toutes les anciennes suites. Cache v35.

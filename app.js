@@ -120,6 +120,7 @@ async function loadAll() {
   if (m.listFilters) LIST_KEYS.forEach(k => { if (m.listFilters[k] !== undefined) S[k] = m.listFilters[k]; });
   // Le prénom vient du compte (reçu du serveur), jamais deviné par l'appareil.
   S.userName = typeof m.userName === 'string' ? m.userName : '';
+  S.ph = Object.fromEntries(Object.entries(m).filter(([k, v]) => k.startsWith('ph:') && v && v.d).map(([k, v]) => [k, v]));
 }
 const saveMeta = (key, value) => put('meta', { key, value });
 async function saveDomains() { await saveMeta('domains', S.domains); }
@@ -425,7 +426,7 @@ function render() {
   else if (S.tab === 'stats') v.innerHTML = viewStats();
   else if (S.tab === 'settings') v.innerHTML = viewSettings();
   else v.innerHTML = viewData();
-  bindView();
+  bindView(); hydrateAvas();
   if (window.NPGlobe) NPGlobe.screen(S.tab);
   globePins();
   navSync();
@@ -473,7 +474,7 @@ function prospectCard(p, extra = '', idx) {
   const due = p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : '';
   const phone = (p.phones || [])[0];
   return `<div class="card pros" data-open="${p.id}">
-    <div class="num">${idx || '·'}</div>
+    <div class="num" data-ava="${p.id}" style="${avaStyle(p)}"><span>${idx || '·'}</span></div>
     <div class="main">
       <div class="name">${esc(p.name)}</div>
       <div class="meta">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div>
@@ -681,7 +682,7 @@ function viewToday() {
     ${allDoms.length > 1 ? `<div class="chips">${['Tous', ...allDoms].map(d => `<button class="chip sm ${S.todayDomain === d ? 'on' : ''}" data-tdom="${esc(d)}">${esc(d)}${d === 'Tous' ? '' : ' · ' + S.prospects.filter(p => p.domain === d).length}</button>`).join('')}</div>` : ''}
     ${next ? `<div class="card q-next">
         <div class="q-lbl">${due.includes(next) ? 'Rappel à faire' : 'Prochain prospect'}</div>
-        <div class="q-name" data-open="${next.id}">${esc(next.name)}</div>
+        <div class="q-who"><div class="q-ava" data-ava="${next.id}" data-open="${next.id}" style="${avaStyle(next)}"><span>${esc(initials(next.name))}</span></div><div class="q-name" data-open="${next.id}">${esc(next.name)}</div></div>
         <div class="meta">${esc(next.domain)}${next.city ? ' · ' + esc(next.city) : ''}${next.nextAt && due.includes(next) ? ' · prévu ' + fmtWhen(next.nextAt) : ''}</div>
         ${next.lastSummary ? `<div class="last">${esc(next.lastSummary)}</div>` : ''}
         <div class="q-actions">
@@ -910,7 +911,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v27</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v28</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -940,7 +941,7 @@ function viewData() {
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v27 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v28 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -1119,15 +1120,209 @@ window.addEventListener('popstate', () => {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveView(); });
 window.addEventListener('pagehide', saveView);
 
+/* ---------- v28 : photos de la fiche (logo et photos publiques du site de l'entreprise, photos prises sur le téléphone) ---------- */
+// Google interdit de garder ses photos Maps et les fait payer : on prend le site de l'entreprise, ou la photo de Kevin.
+function siteOf(p) {
+  const m = String((p && p.website) || '').trim().match(/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,24})(\/[^\s()]*)?/i);
+  return m ? 'https://' + m[1].toLowerCase() + (m[2] || '/') : '';
+}
+const siteName = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+const MEDIA_CACHE = 'np-media-v1', mediaMem = new Map(), mediaBusy = new Set();
+const mediaKey = (u, k) => 'https://np-media.local/' + k + '/' + encodeURIComponent(u);
+const mediaBad = () => { try { return JSON.parse(localStorage.getItem('np-media-bad') || '{}'); } catch (e) { return {}; } };
+function markBad(key) {
+  const b = mediaBad(); b[key] = Date.now(); const ks = Object.keys(b);
+  if (ks.length > 400) ks.sort((x, y) => b[x] - b[y]).slice(0, ks.length - 400).forEach(k => delete b[k]);
+  try { localStorage.setItem('np-media-bad', JSON.stringify(b)); } catch (e) {}
+}
+// Réduit l'image : logo 192 px, photo 640 px. Trop petite → écartée.
+async function shrink(blob, kind, square, opt = {}) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    let w = img.naturalWidth, h = img.naturalHeight;
+    if (kind === 'p' && (w < 360 || h < 220)) return null;
+    if (kind === 'l' && w && w < 48) return null;
+    if (!w || !h) w = h = 256;
+    const max = opt.max || (kind === 'l' ? 192 : kind === 'a' ? 256 : 640);
+    let sx = 0, sy = 0, sw = w, sh = h;
+    if (square) { const m = Math.min(w, h); sx = (w - m) / 2; sy = (h - m) / 2; sw = sh = m; }
+    const sc = Math.min(1, max / Math.max(sw, sh)), cw = Math.max(1, Math.round(sw * sc)), ch = Math.max(1, Math.round(sh * sc));
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+    const q = opt.q || (kind === 'l' ? .9 : kind === 'a' ? .8 : .7);
+    let out = await new Promise(r => c.toBlob(r, 'image/webp', q));
+    if (!out || out.type !== 'image/webp') out = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+    return out;
+  } catch (e) { return null; } finally { URL.revokeObjectURL(url); }
+}
+// Image du site → petite copie gardée sur ce téléphone (hors ligne). Rien n'est envoyé au compte à part l'adresse.
+async function mediaSrc(u, kind) {
+  if (!u) return false;
+  const key = mediaKey(u, kind);
+  if (mediaMem.has(key)) return mediaMem.get(key);
+  let blob = null;
+  try { const c = await caches.open(MEDIA_CACHE); const r = await c.match(key); if (r) blob = await r.blob(); } catch (e) {}
+  if (!blob) {
+    const bad = mediaBad()[key]; if (bad && Date.now() - bad < 7 * 864e5) { mediaMem.set(key, false); return false; }
+    if (!navigator.onLine || !window.NPSync || !NPSync.signedIn) return false;
+    try { blob = await shrink(await NPSync.mediaImg(u), kind); }
+    catch (e) { if (e.status) { markBad(key); mediaMem.set(key, false); } return false; }
+    if (!blob) { markBad(key); mediaMem.set(key, false); return false; }
+    try { const c = await caches.open(MEDIA_CACHE); await c.put(key, new Response(blob, { headers: { 'Content-Type': blob.type } })); } catch (e) {}
+  }
+  const o = URL.createObjectURL(blob); mediaMem.set(key, o); return o;
+}
+// Va lire le site (au plus une fois par mois et par fiche) et garde les adresses du logo et des photos dans la fiche.
+async function refreshSite(p, force) {
+  const site = siteOf(p);
+  if (!site || mediaBusy.has(p.id) || !navigator.onLine || !window.NPSync || !NPSync.signedIn) return;
+  const m = p.media;
+  if (!force && m && m.src === site && Date.now() - (m.at || 0) < (m.ok ? 30 : 3) * 864e5) return;
+  mediaBusy.add(p.id);
+  try {
+    let j; try { j = await NPSync.mediaSite(site); } catch (e) { if (!e.status) return; j = { ok: false }; }
+    const cur = byId(p.id); if (!cur) return;
+    const hide = cur.media && cur.media.src === site ? cur.media.hide || [] : [];
+    const norm = x => x.replace(/^http:/, 'https:').replace(/-\d{2,4}x\d{2,4}(?=\.\w+)/, '').replace(/(\.\w{3,4})\.webp$/i, '$1');
+    const seen = new Set(), photos = [];
+    for (const x of j.photos || []) { const k = norm(x); if (!seen.has(k)) { seen.add(k); photos.push(x); } }
+    cur.media = { src: site, at: Date.now(), ok: !!j.ok, logo: j.logo || '', photos: photos.slice(0, 6), hide };
+    await put('prospects', cur);
+    if (S.openId === cur.id) paintMedia(cur);
+    hydrateAvas();
+  } finally { mediaBusy.delete(p.id); }
+}
+async function mediaPrune() {
+  try { const c = await caches.open(MEDIA_CACHE); const ks = await c.keys(); for (const k of ks.slice(0, Math.max(0, ks.length - 500))) await c.delete(k); } catch (e) {}
+}
+let siteQueue = [], siteRunning = false;
+function queueSites(list) {
+  list.forEach(p => { if (siteOf(p) && !siteQueue.includes(p.id)) siteQueue.push(p.id); });
+  if (siteRunning) return; siteRunning = true;
+  (async () => { while (siteQueue.length) { const p = byId(siteQueue.shift()); if (p) { try { await refreshSite(p); } catch (e) {} } } siteRunning = false; })();
+}
+// Initiales sur un dégradé aux couleurs de l'app (teinte tirée du nom).
+function initials(name) { const w = String(name || '?').replace(/[^\p{L}\p{N}\s'-]/gu, ' ').split(/\s+/).filter(x => x && !/^(de|du|des|la|le|les|l'|d'|et)$/i.test(x)); return ((w[0] || '?')[0] + ((w[1] || '')[0] || '')).toUpperCase(); }
+function hueOf(s) { let h = 0; for (const ch of String(s || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return 175 + h % 105; }
+const avaStyle = p => `--h:${hueOf(p.name)}`;
+// Photos de la fiche : celles de Kevin d'abord, puis celles du site (moins celles qu'il a retirées).
+const ownKeys = p => Object.keys(S.ph || {}).filter(k => k.startsWith('ph:' + p.id + ':')).sort((a, b) => (S.ph[a].at || 0) - (S.ph[b].at || 0));
+function sitePhotos(p) { const m = p.media; return m && m.src === siteOf(p) ? (m.photos || []).filter(u => !(m.hide || []).includes(u)) : []; }
+function siteLogo(p) { const m = p.media; return m && m.src === siteOf(p) && !(m.hide || []).includes(m.logo) ? m.logo || '' : ''; }
+// Source de la photo de profil : la sienne, sinon le logo du site, sinon la 1re photo du site.
+async function avaSrc(p) {
+  if (p.pic) return { src: p.pic };
+  const lg = siteLogo(p); if (lg) { const s = await mediaSrc(lg, 'l'); if (s) return { src: s, logo: true }; }
+  const ph = sitePhotos(p)[0]; if (ph) { const s = await mediaSrc(ph, 'p'); if (s) return { src: s }; }
+  return null;
+}
+let avaTimer = 0;
+function hydrateAvas() {
+  clearTimeout(avaTimer);
+  avaTimer = setTimeout(() => {
+    [...document.querySelectorAll('[data-ava]')].slice(0, 60).forEach(async el => {
+      const p = byId(el.dataset.ava); if (!p || el.dataset.done === (p.pic ? 'pic' : siteLogo(p) + '|' + (sitePhotos(p)[0] || ''))) return;
+      el.dataset.done = p.pic ? 'pic' : siteLogo(p) + '|' + (sitePhotos(p)[0] || '');
+      const a = await avaSrc(p); if (!a || !el.isConnected) return;
+      let im = el.querySelector('img.ava-img');
+      if (!im) { im = document.createElement('img'); im.className = 'ava-img'; im.alt = ''; el.prepend(im); }
+      im.src = a.src; im.classList.toggle('logo', !!a.logo); el.classList.add('has-img');
+    });
+  }, 60);
+}
+function mediaHead(p) {
+  const own = ownKeys(p).length, site = sitePhotos(p).length, rk = rankOf(p);
+  return `<div class="pc-cover ${own + site ? '' : 'empty'}" id="pcCover" style="${avaStyle(p)}">
+      <div class="pc-strip" id="pcStrip">${ownKeys(p).map(k => `<button class="pc-ph" type="button" data-own="${esc(k)}"><img src="${S.ph[k].d}" alt=""></button>`).join('')}${sitePhotos(p).map(u => `<button class="pc-ph load" type="button" data-site="${esc(u)}"></button>`).join('')}</div>
+      <button class="pc-add" type="button" id="pcAdd" aria-label="Ajouter une photo">${NPPrefs.icon('image')}<span>${NPPrefs.icon('plus')}</span></button>
+    </div>
+    <div class="pc-head">
+      <div class="pc-ava" data-ava="${p.id}" style="${avaStyle(p)}"><span class="pc-ini">${esc(initials(p.name))}</span><i class="pc-rk">${rk}</i>
+        <button class="pc-cam" type="button" id="pcCam" aria-label="Photo de profil">${NPPrefs.icon('camera')}</button></div>
+      <div style="flex:1;min-width:0"><div class="sh-title">${esc(p.name)}</div><div class="sh-sub">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div>
+        ${siteOf(p) ? `<a class="pc-site" href="${esc(siteOf(p))}" target="_blank" rel="noopener">${NPPrefs.icon('globeweb')}${esc(siteName(siteOf(p)))}</a>` : ''}</div></div>
+    <input type="file" accept="image/*" id="pcFile" hidden>`;
+}
+// Remplit les vignettes du site (copies locales) ; une image qui ne vient pas est retirée sans bruit.
+function paintMedia(p) {
+  const cov = $('#pcCover'); if (!cov) return;
+  const strip = $('#pcStrip');
+  const want = sitePhotos(p);
+  const have = [...strip.querySelectorAll('[data-site]')].map(b => b.dataset.site);
+  want.filter(u => !have.includes(u)).forEach(u => { const b = document.createElement('button'); b.type = 'button'; b.className = 'pc-ph load'; b.dataset.site = u; strip.appendChild(b); });
+  strip.querySelectorAll('[data-site]').forEach(async b => {
+    if (b.dataset.on) return; b.dataset.on = '1';
+    const src = await mediaSrc(b.dataset.site, 'p');
+    if (!src) { b.remove(); cov.classList.toggle('empty', !strip.children.length); return; }
+    b.innerHTML = '<img alt="">'; b.firstChild.src = src; b.classList.remove('load');
+  });
+  cov.classList.toggle('empty', !strip.children.length);
+  const ava = $('.pc-head [data-ava]'); if (ava) { ava.dataset.done = ''; hydrateAvas(); }
+}
+// Photo prise ou choisie sur le téléphone : profil dans la fiche, photos du lieu à part (une ligne chacune, suit le compte).
+const toData = b => new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+async function ownPhoto(p, file, asAvatar) {
+  const cur = byId(p.id); if (!cur) return;
+  if (asAvatar) {
+    const b = await shrink(file, 'a', true); if (!b) { toast('Image illisible'); return; }
+    cur.pic = await toData(b); await put('prospects', cur);
+  } else {
+    if (ownKeys(cur).length >= 6) { toast('6 photos au plus'); return; }
+    let d = '';
+    for (const [max, q] of [[640, .68], [560, .62], [480, .58], [400, .55]]) { const b = await shrink(file, 'p', false, { max, q }); if (!b) { toast('Image trop petite ou illisible'); return; } d = await toData(b); if (d.length <= 56000) break; }
+    if (d.length > 56000) { toast('Image trop lourde'); return; }
+    const key = 'ph:' + cur.id + ':' + uid(), v = { d, at: Date.now() };
+    await put('meta', { key, value: v }); (S.ph = S.ph || {})[key] = v;
+  }
+  openProspect(cur.id); render();
+}
+function bindMedia(p) {
+  const file = $('#pcFile'); let asAva = false;
+  $('#pcCam').onclick = e => { e.stopPropagation(); asAva = true; file.value = ''; file.click(); };
+  $('#pcAdd').onclick = () => { asAva = false; file.value = ''; file.click(); };
+  file.onchange = () => { const f = file.files && file.files[0]; if (f) ownPhoto(p, f, asAva); };
+  $('#pcCover').onclick = e => { const b = e.target.closest('.pc-ph'); if (!b || b.classList.contains('load')) return; viewPhoto(p, b); };
+  const av = $('.pc-head [data-ava]'); if (av) av.onclick = e => { if (e.target.closest('#pcCam')) return; const im = av.querySelector('img'); if (im) viewPhoto(p, null, im.src); };
+  paintMedia(p); refreshSite(p);
+}
+function viewPhoto(p, btn, src) {
+  const own = btn && btn.dataset.own ? btn.dataset.own : null, site = btn && btn.dataset.site;
+  const isPic = !btn && !!(byId(p.id) || {}).pic;
+  const home = site ? ((byId(p.id) || {}).media || {}).src || site : '';
+  const box = document.createElement('div'); box.className = 'pv'; box.setAttribute('role', 'dialog');
+  box.innerHTML = `<img alt="" src="${src || btn.querySelector('img').src}"><div class="pv-bar">
+    ${home ? `<a class="chip sm" href="${esc(home)}" target="_blank" rel="noopener">${NPPrefs.icon('globeweb')}${esc(siteName(home))}</a>` : '<span></span>'}
+    <span style="display:flex;gap:8px">${own || site || isPic ? `<button class="chip sm" type="button" data-pv="del" aria-label="Retirer">${NPPrefs.icon('trash')}</button>` : ''}${own ? `<button class="chip sm" type="button" data-pv="ava" aria-label="Photo de profil">${NPPrefs.icon('camera')}</button>` : ''}
+    <button class="chip sm" type="button" data-pv="x" aria-label="Fermer">${NPPrefs.icon('close')}</button></span></div>`;
+  document.body.appendChild(box);
+  const close = () => box.remove();
+  box.onclick = async e => {
+    const a = e.target.closest('[data-pv]'); if (!a) { if (e.target === box) close(); return; }
+    const cur = byId(p.id);
+    if (a.dataset.pv === 'del' && cur) {
+      if (isPic) { delete cur.pic; await put('prospects', cur); }
+      else if (own) { await del('meta', own); delete S.ph[own]; }
+      else if (site && cur.media) { cur.media.hide = [...(cur.media.hide || []), site]; await put('prospects', cur); }
+      close(); openProspect(cur.id); render(); return;
+    }
+    if (a.dataset.pv === 'ava' && cur) {
+      const b = await shrink(await (await fetch(S.ph[own].d)).blob(), 'a', true);
+      if (b) { cur.pic = await toData(b); await put('prospects', cur); }
+      close(); openProspect(cur.id); render(); return;
+    }
+    close();
+  };
+}
+
 let pendingCall = null;
 function openProspect(id) {
   const p = byId(id); if (!p) return;
   setTimeout(() => { S.openId = id; saveView(); if (window.NPGlobe) NPGlobe.focus(Object.assign(zoneOf(p), { route: routeUrl(p.maps, p) || mapsUrl(p.maps, p) })); }, 0);
   const calls = callsOf(id);
-  const info = [['Sous-catégorie', p.category], ['WhatsApp confirmé', p.whatsapp ? fmtPhone(p.whatsapp) : ''], ['Site web', p.website], ['Priorité', p.priority], ['Problème', p.problem], ['Service', p.service], ['Objectif', p.goal], ['E-mail', p.email]].filter(x => x[1]);
+  const info = [['Sous-catégorie', p.category], ['WhatsApp confirmé', p.whatsapp ? fmtPhone(p.whatsapp) : ''], ['Site web', siteOf(p) ? '' : p.website], ['Priorité', p.priority], ['Problème', p.problem], ['Service', p.service], ['Objectif', p.goal], ['E-mail', p.email]].filter(x => x[1]);
   openSheet(`
-    <div style="display:flex;gap:12px;align-items:center"><div class="num" style="min-width:48px;height:48px;font-size:17px">${rankOf(p)}</div>
-      <div style="flex:1;min-width:0"><div class="sh-title">${esc(p.name)}</div><div class="sh-sub">${esc(p.domain)}${p.category ? ' · ' + esc(p.category) : ''}${p.city ? ' · ' + esc(p.city) : ''}</div></div></div>
+    ${mediaHead(p)}
     <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${badge(p.status)} ${p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : ''}${p.rdvPlace && p.nextType === 'rdv' ? `<span class="note">· ${esc(p.rdvPlace)}</span>` : ''}${!zoneOf(p).exact ? '<span class="note">Repère approximatif · centre de la ville</span>' : ''}</div>
     ${(p.phones || []).map(n => `<div class="phone-line"><b>${fmtPhone(n)}</b><div class="acts">
       <a class="a-call" href="${telHref(n)}" data-calling="${p.id}" data-phone="${esc(n)}" aria-label="Appeler">${NPPrefs.icon('phone')}</a>
@@ -1155,6 +1350,7 @@ function openProspect(id) {
       <button class="chip sm" style="margin-top:6px" data-delcall="${c.id}">Supprimer</button></div>`).join('')}</div>` : '<div class="empty">Aucun appel noté pour l\'instant.</div>'}
     <button class="btn danger block" style="margin-top:16px" id="btnDelP">Supprimer cette fiche</button>
     <button class="btn ghost block" style="margin-top:6px" data-close>Fermer</button>`);
+  bindMedia(p);
   $('#btnVcf1').onclick = () => { const txt = vcard([p]); shareFile(`contact-${slug(p.name)}.vcf`, txt, 'text/vcard'); };
   $('#btnEdit').onclick = () => openEdit(p.id);
   $('#btnManSt').onclick = async () => {
@@ -1166,6 +1362,7 @@ function openProspect(id) {
   $('#btnDelP').onclick = async () => {
     if (!confirm(`Supprimer la fiche « ${p.name} » et ses ${calls.length} appel(s) ?`)) return;
     await del('prospects', p.id); for (const c of calls) await del('calls', c.id);
+    for (const k of ownKeys(p)) { await del('meta', k); delete S.ph[k]; }
     S.prospects = S.prospects.filter(x => x.id !== p.id); S.calls = S.calls.filter(c => c.prospectId !== p.id);
     closeSheet(); render(); toast('Fiche supprimée');
   };
@@ -1494,6 +1691,7 @@ async function handleImportText(text, name) {
     S.listDomain = doms.length === 1 ? doms[0] : 'Tous'; saveFilters();
     closeSheet(); S.tab = 'list'; render();
     toast(`${added} ajouté${added > 1 ? 's' : ''}, ${merged} fusionné${merged > 1 ? 's' : ''}`);
+    queueSites(S.prospects.filter(x => siteOf(x) && !x.media));
   };
 }
 // Doublon = même numéro (ou même nom sans numéro) DANS LE MÊME DOMAINE : un contact ne passe jamais d'un domaine à l'autre.
@@ -1932,6 +2130,8 @@ function openTeamPass(id, email) {
   db = await openDB();
   await loadAll();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  // Fiches avec un site et pas encore d'images : lecture en douceur, une à la fois, une fois connecté.
+  setTimeout(() => { mediaPrune(); queueSites(S.prospects.filter(x => siteOf(x) && !x.media).slice(0, 40)); }, 8000);
   // Reprise : on revient sur l'écran (et la fiche) quittés il y a moins de 6 h ; sinon l'accueil.
   let last = null; try { last = JSON.parse(localStorage.getItem('np-view') || 'null'); } catch (e) {}
   const recent = last && Date.now() - last.at < 6 * 36e5;
