@@ -726,3 +726,42 @@ html.theme-light .pc-cam,html.theme-light .pc-rk{background:#fff}
 @media (prefers-reduced-motion:reduce){.pc-ph.load,.pc-ph img,.pc-ava .ava-img,.pv{animation:none}}
 .ava-img.logo{object-fit:contain;padding:9%;background:#fff}
 .num .ava-img.logo{padding:6%}
+
+/* v29 · Appui long (menu façon iPhone) */
+[data-lp]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+[data-lp].lp-press{transform:scale(.97);transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.lpm{position:fixed;inset:0;z-index:400;background:rgba(2,6,16,0);-webkit-backdrop-filter:blur(0);backdrop-filter:blur(0);transition:background .22s ease,backdrop-filter .22s ease,-webkit-backdrop-filter .22s ease}
+.lpm.in{background:rgba(2,6,16,.5);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
+.lpm.out{opacity:0;transition:opacity .16s ease}
+.lpm-ghost{position:fixed;margin:0!important;overflow:hidden;pointer-events:none;box-shadow:0 18px 50px rgba(0,0,0,.45),0 0 0 1px rgba(143,233,255,.18);border-radius:16px;transform:scale(.97);transition:transform .32s cubic-bezier(.2,1.3,.4,1)}
+.lpm.in .lpm-ghost{transform:scale(1.02)}
+.lpm-menu{position:fixed;min-width:230px;max-width:calc(100vw - 24px);border-radius:16px;overflow:hidden;background:rgba(22,34,60,.82);-webkit-backdrop-filter:blur(30px) saturate(1.6);backdrop-filter:blur(30px) saturate(1.6);border:1px solid rgba(160,200,255,.16);box-shadow:0 20px 60px rgba(0,0,0,.5);transform:scale(.6);opacity:0;transition:transform .3s cubic-bezier(.2,1.25,.4,1),opacity .18s ease}
+.lpm.in .lpm-menu{transform:none;opacity:1}
+.lpm-head{padding:10px 16px 8px;display:flex;flex-direction:column;gap:1px;border-bottom:1px solid rgba(160,200,255,.12)}
+.lpm-head b{font-size:13px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw}
+.lpm-head small{font-size:12px;color:var(--muted,#8fa3c2)}
+.lpm-it{display:flex;width:100%;align-items:center;justify-content:space-between;gap:24px;padding:13px 16px;background:none;border:0;border-top:1px solid rgba(160,200,255,.09);color:var(--text);font:inherit;font-size:16px;text-align:left;cursor:pointer}
+.lpm-it:first-of-type{border-top:0}
+.lpm-it .ic{width:19px;height:19px;opacity:.9}
+.lpm-it:active,.lpm-it:focus-visible{background:rgba(143,233,255,.1);outline:none}
+.lpm-it.danger{color:#ff6b7a}
+.lpa{position:fixed;inset:0;z-index:410;display:grid;place-items:center;padding:24px;background:rgba(2,6,16,.55);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);opacity:0;transition:opacity .18s ease}
+.lpa.in{opacity:1}
+.lpa-card{width:min(320px,100%);border-radius:18px;padding:18px 16px 0;background:rgba(24,36,62,.92);-webkit-backdrop-filter:blur(30px);backdrop-filter:blur(30px);border:1px solid rgba(160,200,255,.16);box-shadow:0 24px 70px rgba(0,0,0,.55);display:flex;flex-direction:column;gap:10px;text-align:center;transform:scale(1.08);transition:transform .25s cubic-bezier(.2,1.2,.4,1)}
+.lpa.in .lpa-card{transform:none}
+.lpa-card b{font-size:17px}
+.lpa-card small{color:var(--muted,#8fa3c2);font-size:13.5px;line-height:1.35}
+.lpa-card input,.lpa-card textarea,.lpa-card select{width:100%;padding:11px 12px;border-radius:11px;border:1px solid var(--line);background:rgba(0,0,0,.25);color:var(--text);font:inherit;font-size:16px}
+.lpa-btns{display:grid;grid-template-columns:1fr 1fr;margin:6px -16px 0;border-top:1px solid rgba(160,200,255,.14)}
+.lpa-btns button{padding:14px;background:none;border:0;color:#8fe9ff;font:inherit;font-size:17px;cursor:pointer}
+.lpa-btns .lpa-ok{font-weight:700;border-left:1px solid rgba(160,200,255,.14)}
+.lpa-btns .danger{color:#ff6b7a}
+.lpa-btns button:disabled{opacity:.35}
+.set-row.off{opacity:.5}
+html.theme-light .lpm.in{background:rgba(230,238,250,.45)}
+html.theme-light .lpm-menu,html.theme-light .lpa-card{background:rgba(255,255,255,.9);border-color:rgba(20,50,100,.12)}
+html.theme-light .lpm-it{border-top-color:rgba(20,50,100,.08)}
+html.theme-light .lpa-btns button{color:#0b7fb0}
+html.theme-light .lpm-it.danger,html.theme-light .lpa-btns .danger{color:#d93147}
+html.theme-light .lpa-card input,html.theme-light .lpa-card textarea,html.theme-light .lpa-card select{background:#f3f7fd}
+@media (prefers-reduced-motion:reduce){.lpm,.lpm-ghost,.lpm-menu,.lpa,.lpa-card,[data-lp].lp-press{transition:none}}

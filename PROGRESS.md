@@ -287,3 +287,14 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Liste et « Prochain prospect » : photo de profil.
 - Import : site lu une fois par fiche (au plus une fois par mois). « page Jimdo », « mariages.net »… ne sont pas pris pour un site.
 - Testé : 16 tests serveur (dont adresses refusées), 14 tests du parcours (import des 20 lieux, Duby avec ses vraies images, hors ligne, synchro, thème clair), toutes les anciennes suites. Cache v35.
+
+## v29 — Appui long : renommer, modifier, supprimer (22 déc. 2026)
+- Menu façon iPhone : appui long au doigt (450 ms, annulé si le doigt glisse), clic droit à l'ordinateur. Élément mis en avant, fond flouté, vibration courte. Pas de sélection de texte sur ces éléments. Un rendu pendant l'appui attend le relâchement.
+- Fiches (liste, prochain prospect) : Ouvrir, Appeler, Renommer, Modifier, Supprimer.
+- Appel du journal : Modifier le résumé, Supprimer. Vente : Renommer, Modifier, Supprimer.
+- Domaines (nouveau) : Renommer (déplace les fiches), Supprimer (fiches déplacées vers un autre domaine). « domainsGone » synchronisé pour qu'un domaine supprimé ne revienne pas.
+- Catalogue : Renommer, Modifier, Supprimer. Modèles WhatsApp : Renommer, Modifier, Supprimer (masqué) ou Remettre.
+- Équipe (admin) : Ouvrir, Renommer, Déconnecter partout, Désactiver, Supprimer le compte (adresse à retaper ; route serveur /api/admin/users/delete, jamais un admin).
+- Confirmations dans une fenêtre façon iPhone. Les suppressions suivent la synchro.
+- Laissé verrouillé : date, heure et résultat d'un appel (le scoring et les statuts en dépendent), numéro de fiche (automatique), adresse e-mail d'un compte (identité de connexion), compte administrateur, chiffres du scoring.
+- Testé : 21 essais (3 passages), toutes les anciennes suites. 2 essais anciens dépendent de l'heure du jour (v17 meilleures heures, t25 série) et échouent aussi sur v28. Cache v36.

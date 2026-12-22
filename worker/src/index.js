@@ -412,6 +412,15 @@ async function adminLogout(req, env) {
   seenDev.clear();
   return json(req, env, 200, { ok: true });
 }
+// v29 : l'administrateur supprime le compte d'un commercial (jamais un administrateur, jamais lui-même).
+async function adminRemove(req, env, me) {
+  const b = await readBody(req), u = await memberOf(env, b.id);
+  if (!u || u.id === me.id) return err(req, env, 404, 'not_found', 'Compte introuvable.');
+  await env.DB.batch(['records', 'codes', 'sessions', 'devices', 'passkeys', 'push_subs', 'notif_log'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(u.id))
+    .concat([env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(u.email), env.DB.prepare('DELETE FROM users WHERE id = ?').bind(u.id)]));
+  seenDev.clear();
+  return json(req, env, 200, { ok: true });
+}
 async function adminName(req, env) {
   const b = await readBody(req), u = await memberOf(env, b.id), name = String(b.name || '').trim().slice(0, 60);
   if (!u) return err(req, env, 404, 'not_found', 'Compte introuvable.');
@@ -1008,6 +1017,7 @@ export default {
         if (post && p === '/api/admin/users/state') return await adminState(req, env);
         if (post && p === '/api/admin/users/logout') return await adminLogout(req, env);
         if (post && p === '/api/admin/users/name') return await adminName(req, env);
+        if (post && p === '/api/admin/users/delete') return await adminRemove(req, env, user);
         if (p === '/api/admin/users/data' && req.method === 'GET') return await adminData(req, env, url);
         if (p === '/api/admin/scoring' && req.method === 'GET') return await adminScoring(req, env, url);
         return err(req, env, 404, 'not_found', 'Introuvable.');

@@ -120,11 +120,13 @@ async function loadAll() {
   if (m.listFilters) LIST_KEYS.forEach(k => { if (m.listFilters[k] !== undefined) S[k] = m.listFilters[k]; });
   // Le prénom vient du compte (reçu du serveur), jamais deviné par l'appareil.
   S.userName = typeof m.userName === 'string' ? m.userName : '';
+  S.domainsGone = Array.isArray(m.domainsGone) ? m.domainsGone : [];
+  S.domains = S.domains.filter(d => !S.domainsGone.includes(d) || S.prospects.some(p => p.domain === d));
   S.ph = Object.fromEntries(Object.entries(m).filter(([k, v]) => k.startsWith('ph:') && v && v.d).map(([k, v]) => [k, v]));
 }
 const saveMeta = (key, value) => put('meta', { key, value });
 async function saveDomains() { await saveMeta('domains', S.domains); }
-function ensureDomain(d) { if (d && !S.domains.includes(d)) { S.domains.push(d); saveDomains(); } }
+function ensureDomain(d) { if (d && !S.domains.includes(d)) { S.domains.push(d); if ((S.domainsGone || []).includes(d)) { S.domainsGone = S.domainsGone.filter(x => x !== d); saveMeta('domainsGone', S.domainsGone); } saveDomains(); } }
 async function nextNum(wanted) {
   const used = new Set(S.prospects.map(p => p.num));
   let n = (wanted && !used.has(wanted)) ? wanted : S.seq + 1;
@@ -411,6 +413,7 @@ document.addEventListener('visibilitychange', markActive);
 
 /* ---------- Rendu principal ---------- */
 function render() {
+  if (LP && LP.el) { LP.redo = true; return; } // un appui long est en cours : on redessine juste après
   if (isLocked()) { wasLocked = true; return renderGate(); }
   if (!entered) { document.body.classList.add('pre-entry'); $('#view').innerHTML = ''; return; } // rien n'est construit avant « Accéder à mon espace »
   document.body.classList.remove('locked');
@@ -473,7 +476,7 @@ function prospectCard(p, extra = '', idx) {
   const last = p.lastSummary ? esc(p.lastSummary) : (p.problem ? esc(p.problem) : '');
   const due = p.nextAt && !CLOSED.includes(p.status) ? nextLine(p) : '';
   const phone = (p.phones || [])[0];
-  return `<div class="card pros" data-open="${p.id}">
+  return `<div class="card pros" data-open="${p.id}" data-lp="p">
     <div class="num" data-ava="${p.id}" style="${avaStyle(p)}"><span>${idx || '·'}</span></div>
     <div class="main">
       <div class="name">${esc(p.name)}</div>
@@ -682,7 +685,7 @@ function viewToday() {
     ${allDoms.length > 1 ? `<div class="chips">${['Tous', ...allDoms].map(d => `<button class="chip sm ${S.todayDomain === d ? 'on' : ''}" data-tdom="${esc(d)}">${esc(d)}${d === 'Tous' ? '' : ' · ' + S.prospects.filter(p => p.domain === d).length}</button>`).join('')}</div>` : ''}
     ${next ? `<div class="card q-next">
         <div class="q-lbl">${due.includes(next) ? 'Rappel à faire' : 'Prochain prospect'}</div>
-        <div class="q-who"><div class="q-ava" data-ava="${next.id}" data-open="${next.id}" style="${avaStyle(next)}"><span>${esc(initials(next.name))}</span></div><div class="q-name" data-open="${next.id}">${esc(next.name)}</div></div>
+        <div class="q-who" data-lp="p" data-id="${next.id}"><div class="q-ava" data-ava="${next.id}" data-open="${next.id}" style="${avaStyle(next)}"><span>${esc(initials(next.name))}</span></div><div class="q-name" data-open="${next.id}">${esc(next.name)}</div></div>
         <div class="meta">${esc(next.domain)}${next.city ? ' · ' + esc(next.city) : ''}${next.nextAt && due.includes(next) ? ' · prévu ' + fmtWhen(next.nextAt) : ''}</div>
         ${next.lastSummary ? `<div class="last">${esc(next.lastSummary)}</div>` : ''}
         <div class="q-actions">
@@ -911,7 +914,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v28</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v29</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -936,12 +939,12 @@ function viewData() {
       <div class="grid2"><button class="btn" data-act="csvp">Prospects (.csv)</button><button class="btn" data-act="csvc">Journal d'appels (.csv)</button></div>
     </div>
     <h2>Domaines</h2>
-    <div class="card"><div class="chips" style="flex-wrap:wrap">${S.domains.map(d => `<span class="chip sm">${esc(d)} · ${S.prospects.filter(p => p.domain === d).length}</span>`).join('')}</div>
+    <div class="card"><div class="chips" style="flex-wrap:wrap">${S.domains.map(d => `<button type="button" class="chip sm" data-lp="dom" data-id="${esc(d)}">${esc(d)} · ${S.prospects.filter(p => p.domain === d).length}</button>`).join('')}</div>
       <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v28 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v29 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -1315,6 +1318,178 @@ function viewPhoto(p, btn, src) {
   };
 }
 
+/* ---------- v29 : appui long (comme sur iPhone) : renommer, modifier, supprimer ---------- */
+// Doigt : 450 ms sans bouger. Ordinateur : clic droit. Le défilement annule, la sélection de texte est coupée sur ces éléments.
+var LP = { t: 0, x: 0, y: 0, el: null, until: 0, held: false, redo: false };
+function lpCancel() { clearTimeout(LP.t); if (LP.el) LP.el.classList.remove('lp-press'); LP.el = null; if (LP.redo) { LP.redo = false; setTimeout(render, 0); } }
+document.addEventListener('pointerdown', e => {
+  if (e.button > 0 || document.querySelector('.lpm')) return;
+  const el = e.target.closest('[data-lp]'); if (!el || e.target.closest('a[href],input,select,textarea')) return;
+  lpCancel(); LP.el = el; LP.x = e.clientX; LP.y = e.clientY;
+  el.classList.add('lp-press');
+  LP.t = setTimeout(() => { const x = LP.el; lpCancel(); if (x) { LP.held = true; openLP(x); } }, 450);
+}, { passive: true });
+document.addEventListener('pointermove', e => { if (LP.el && Math.hypot(e.clientX - LP.x, e.clientY - LP.y) > 9) lpCancel(); }, { passive: true });
+['pointerup', 'pointercancel', 'scroll'].forEach(n => document.addEventListener(n, () => { lpCancel(); if (n !== 'scroll' && LP.held) { LP.held = false; LP.until = Date.now() + 350; } }, { passive: true, capture: true }));
+document.addEventListener('contextmenu', e => {
+  const el = e.target.closest('[data-lp]'); if (!el) return;
+  e.preventDefault(); lpCancel(); if (!document.querySelector('.lpm')) openLP(el);
+});
+// Le relâchement qui suit l'ouverture du menu ne doit pas ouvrir la fiche.
+document.addEventListener('click', e => { if (Date.now() < LP.until) { e.preventDefault(); e.stopPropagation(); } }, true);
+
+function lpItems(el) {
+  const k = el.dataset.lp, id = el.dataset.id || el.dataset.open, I = NPPrefs.icon;
+  if (k === 'p') {
+    const p = byId(id); if (!p) return null; const ph = (p.phones || [])[0];
+    return { title: p.name, items: [
+      ['Ouvrir la fiche', 'eye', () => openProspect(p.id)],
+      ph ? ['Appeler', 'phone', () => { location.href = telHref(ph); }] : null,
+      ['Renommer', 'pen', () => askText('Renommer', p.name, async v => { const q = byId(p.id); if (!q) return; q.name = v; await saveP(q); render(); toast('Renommé ✓'); })],
+      ['Modifier', 'edit', () => openEdit(p.id)],
+      ['Supprimer', 'trash', () => askDel(`Supprimer « ${p.name} » ?`, callsOf(p.id).length ? `Avec ses ${callsOf(p.id).length} appel${callsOf(p.id).length > 1 ? 's' : ''}.` : '', () => { const q = byId(p.id); if (q) return delProspect(q); }), 'danger']] };
+  }
+  if (k === 'c') {
+    const c = S.calls.find(x => x.id === id); if (!c) return null; const p = byId(c.prospectId);
+    return { title: (OUT[c.outcome] || {}).label || 'Appel', sub: fmtWhen(c.at), items: [
+      ['Modifier le résumé', 'edit', () => askText('Résumé', c.summary || '', async v => { const q = S.calls.find(x => x.id === c.id), pp = byId(c.prospectId); if (!q) return; q.summary = v; await put('calls', q); if (pp) { await recompute(pp); openProspect(pp.id); } render(); toast('Résumé modifié ✓'); }, true)],
+      ['Supprimer', 'trash', () => askDel('Supprimer cet appel ?', '', async () => { await del('calls', c.id); S.calls = S.calls.filter(x => x.id !== c.id); const pp = byId(c.prospectId); if (pp) { await recompute(pp); openProspect(pp.id); } render(); toast('Appel supprimé'); }), 'danger']] };
+  }
+  if (k === 'sale') {
+    const p = byId(el.dataset.id), s = p && (p.sales || []).find(x => x.id === el.dataset.sale); if (!s) return null;
+    return { title: s.label, sub: money(saleSplit(s).amount), items: [
+      ['Renommer', 'pen', () => askText('Renommer', s.label, async v => { const q = byId(p.id), x = q && (q.sales || []).find(y => y.id === s.id); if (!x) return; x.label = v; await saveP(q); openProspect(q.id); render(); toast('Renommé ✓'); })],
+      ['Modifier', 'edit', () => openSaleEdit(p.id, s.id)],
+      ['Supprimer', 'trash', () => askDel(`Supprimer la vente « ${s.label} » ?`, '', async () => { const q = byId(p.id); if (!q) return; q.sales = (q.sales || []).filter(x => x.id !== s.id); await saveP(q); openProspect(q.id); render(); toast('Vente supprimée'); }), 'danger']] };
+  }
+  if (k === 'dom') {
+    const d = id, n = S.prospects.filter(p => p.domain === d).length;
+    return { title: d, sub: n + ' fiche' + (n > 1 ? 's' : ''), items: [
+      ['Renommer', 'pen', () => askText('Renommer le domaine', d, v => renameDomain(d, v))],
+      ['Supprimer', 'trash', () => delDomain(d), 'danger']] };
+  }
+  if (k === 'md') {
+    const m = catalog().find(x => x.id === id); if (!m) return null;
+    const store = async list => { S.catalog = list; await saveMeta('catalog', list); render(); };
+    return { title: m.name, sub: priceLabel(m), items: [
+      ['Renommer', 'pen', () => askText('Renommer', m.name, async v => { await store(catalog().map(x => x.id === m.id ? Object.assign({}, x, { name: v }) : x)); toast('Renommé ✓'); })],
+      ['Modifier', 'edit', () => openModEdit(m.id)],
+      ['Supprimer', 'trash', () => askDel(`Retirer « ${m.name} » du catalogue ?`, 'Les ventes restent.', async () => { await store(catalog().filter(x => x.id !== m.id)); toast('Prestation retirée'); }), 'danger']] };
+  }
+  if (k === 'wa') {
+    const t = waTpl()[id]; if (!t) return null;
+    const store = async row => { const all = Object.assign({}, S.waTpl || {}); if (row) all[id] = row; else delete all[id]; S.waTpl = all; await saveMeta('waTpl', all); render(); };
+    return { title: t.name, items: [
+      ['Renommer', 'pen', () => askText('Renommer', t.name, async v => { await store(Object.assign({}, (S.waTpl || {})[id] || {}, { name: v, text: t.text })); toast('Renommé ✓'); })],
+      ['Modifier', 'edit', () => openWaEdit(id)],
+      t.off ? ['Remettre', 'plus', async () => { await store(Object.assign({}, (S.waTpl || {})[id] || {}, { off: false })); toast('Modèle remis ✓'); }]
+        : ['Supprimer', 'trash', () => askDel(`Supprimer le modèle « ${t.name} » ?`, '', async () => { await store(Object.assign({}, (S.waTpl || {})[id] || {}, { off: true })); toast('Modèle supprimé'); }), 'danger']] };
+  }
+  if (k === 'mb') {
+    const u = teamUsers.find(x => x.id === id); if (!u) return null;
+    return { title: who(u), sub: u.email, items: [
+      ['Ouvrir', 'eye', () => openMember(u.id)],
+      ['Renommer', 'pen', () => openTeamName(u.id)],
+      ['Déconnecter partout', 'logout', () => teamOut(u.id)],
+      [u.disabled ? 'Réactiver' : 'Désactiver', 'lock', () => teamState(u.id)],
+      ['Supprimer le compte', 'trash', () => askDel(`Supprimer le compte de ${who(u)} ?`, 'Avec ses fiches et ses appels.', async () => {
+        try { await NPSync.admin.remove(u.id); teamUsers = teamUsers.filter(x => x.id !== u.id); closeSheet(); render(); toast('Compte supprimé'); } catch (e) { toast(e.code === 'net' ? 'Hors ligne' : e.message); }
+      }, u.email), 'danger']] };
+  }
+  return null;
+}
+function openLP(el) {
+  const m = lpItems(el); if (!m) return;
+  LP.until = Date.now() + 300;
+  try { navigator.vibrate && navigator.vibrate(12); } catch (e) {}
+  const r = el.getBoundingClientRect(), vh = innerHeight, I = NPPrefs.icon;
+  const box = document.createElement('div'); box.className = 'lpm';
+  const ghost = el.cloneNode(true); ghost.removeAttribute('id'); ghost.querySelectorAll('[id]').forEach(x => x.removeAttribute('id'));
+  ghost.classList.remove('lp-press'); ghost.classList.add('lpm-ghost');
+  const items = m.items.filter(Boolean);
+  const menu = document.createElement('div'); menu.className = 'lpm-menu'; menu.setAttribute('role', 'menu');
+  menu.innerHTML = `<div class="lpm-head"><b>${esc(m.title || '')}</b>${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</div>` +
+    items.map((it, i) => `<button type="button" role="menuitem" class="lpm-it ${it[3] || ''}" data-i="${i}"><span>${esc(it[0])}</span>${I(it[1])}</button>`).join('');
+  box.append(ghost, menu); document.body.appendChild(box); document.body.classList.add('lpm-on');
+  const gh = Math.min(r.height, vh * .34), mh = menu.offsetHeight, w = Math.min(r.width, innerWidth - 24);
+  let top = Math.max(12, Math.min(r.top, vh - gh - mh - 24)), left = Math.max(12, Math.min(r.left, innerWidth - w - 12));
+  Object.assign(ghost.style, { top: top + 'px', left: left + 'px', width: w + 'px', maxHeight: gh + 'px' });
+  const below = top + gh + 10;
+  Object.assign(menu.style, { top: below + 'px', left: Math.max(12, Math.min(left, innerWidth - menu.offsetWidth - 12)) + 'px', transformOrigin: (left + 20) + 'px top' });
+  requestAnimationFrame(() => box.classList.add('in'));
+  const close = () => { box.classList.remove('in'); box.classList.add('out'); document.body.classList.remove('lpm-on'); setTimeout(() => box.remove(), 180); };
+  box.addEventListener('click', e => {
+    e.stopPropagation(); const b = e.target.closest('.lpm-it');
+    close(); if (b) setTimeout(() => items[+b.dataset.i][2](), 120);
+  });
+  box.addEventListener('contextmenu', e => { e.preventDefault(); close(); });
+  const esc2 = e => { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', esc2); } }; document.addEventListener('keydown', esc2);
+  menu.querySelector('.lpm-it') && menu.querySelector('.lpm-it').focus({ preventScroll: true });
+}
+// Petite fenêtre pour renommer (ou écrire), sans phrase inutile.
+function askText(title, val, done, long) {
+  const box = document.createElement('div'); box.className = 'lpa';
+  box.innerHTML = `<form class="lpa-card"><b>${esc(title)}</b>${long ? `<textarea rows="4" maxlength="2000">${esc(val)}</textarea>` : `<input value="${esc(val)}" maxlength="120" autocomplete="off">`}
+    <div class="lpa-btns"><button type="button" class="lpa-no">Annuler</button><button type="submit" class="lpa-ok">OK</button></div></form>`;
+  document.body.appendChild(box); requestAnimationFrame(() => box.classList.add('in'));
+  const f = box.querySelector('input,textarea'); f.focus(); if (f.select && !long) f.select();
+  const close = () => box.remove();
+  box.querySelector('.lpa-no').onclick = close;
+  box.onclick = e => { if (e.target === box) close(); };
+  box.querySelector('form').onsubmit = async e => { e.preventDefault(); const v = f.value.trim(); if (!v && !long) return f.focus(); close(); if (v !== String(val).trim()) await done(v); };
+}
+// Confirmation façon iPhone. Pour un compte : retaper l'adresse.
+function askDel(title, sub, done, typeWord) {
+  const box = document.createElement('div'); box.className = 'lpa';
+  box.innerHTML = `<form class="lpa-card"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}${typeWord ? `<input placeholder="${esc(typeWord)}" autocomplete="off" autocapitalize="off">` : ''}
+    <div class="lpa-btns"><button type="button" class="lpa-no">Annuler</button><button type="submit" class="lpa-ok danger" ${typeWord ? 'disabled' : ''}>Supprimer</button></div></form>`;
+  document.body.appendChild(box); requestAnimationFrame(() => box.classList.add('in'));
+  const ok = box.querySelector('.lpa-ok'), inp = box.querySelector('input');
+  if (inp) { inp.oninput = () => { ok.disabled = inp.value.trim().toLowerCase() !== typeWord.toLowerCase(); }; inp.focus(); } else ok.focus();
+  const close = () => box.remove();
+  box.querySelector('.lpa-no').onclick = close;
+  box.onclick = e => { if (e.target === box) close(); };
+  box.querySelector('form').onsubmit = async e => { e.preventDefault(); if (ok.disabled) return; close(); await done(); };
+}
+async function delProspect(p) {
+  const calls = callsOf(p.id);
+  await del('prospects', p.id); for (const c of calls) await del('calls', c.id);
+  for (const k of ownKeys(p)) { await del('meta', k); delete S.ph[k]; }
+  S.prospects = S.prospects.filter(x => x.id !== p.id); S.calls = S.calls.filter(c => c.prospectId !== p.id);
+  if (!$('#sheet').classList.contains('hidden')) closeSheet(); render(); toast('Fiche supprimée');
+}
+// Domaines : renommer déplace les fiches ; un domaine supprimé ne revient pas par la synchro.
+async function renameDomain(from, to) {
+  if (S.domains.includes(to)) { if (from === to) return; }
+  const list = S.prospects.filter(p => p.domain === from);
+  for (const p of list) { p.domain = to; await put('prospects', p); }
+  S.domains = [...new Set(S.domains.map(d => d === from ? to : d))];
+  S.domainsGone = [...new Set([...(S.domainsGone || []).filter(d => d !== to), from])];
+  await saveMeta('domainsGone', S.domainsGone); await saveDomains();
+  ['todayDomain', 'listDomain'].forEach(k => { if (S[k] === from) S[k] = to; });
+  render(); toast('Domaine renommé ✓');
+}
+function delDomain(d) {
+  const list = S.prospects.filter(p => p.domain === d), others = S.domains.filter(x => x !== d);
+  if (!list.length) return askDel(`Supprimer le domaine « ${d} » ?`, '', () => dropDomain(d));
+  if (!others.length) return toast('Garde au moins un domaine');
+  const box = document.createElement('div'); box.className = 'lpa';
+  box.innerHTML = `<form class="lpa-card"><b>Supprimer « ${esc(d)} »</b><small>${list.length} fiche${list.length > 1 ? 's' : ''} → </small>
+    <select>${others.map(x => `<option>${esc(x)}</option>`).join('')}</select>
+    <div class="lpa-btns"><button type="button" class="lpa-no">Annuler</button><button type="submit" class="lpa-ok danger">Supprimer</button></div></form>`;
+  document.body.appendChild(box); requestAnimationFrame(() => box.classList.add('in'));
+  const close = () => box.remove();
+  box.querySelector('.lpa-no').onclick = close; box.onclick = e => { if (e.target === box) close(); };
+  box.querySelector('form').onsubmit = async e => { e.preventDefault(); const to = box.querySelector('select').value; close(); for (const p of list) { p.domain = to; await put('prospects', p); } await dropDomain(d); };
+}
+async function dropDomain(d) {
+  S.domains = S.domains.filter(x => x !== d);
+  S.domainsGone = [...new Set([...(S.domainsGone || []), d])];
+  await saveMeta('domainsGone', S.domainsGone); await saveDomains();
+  ['todayDomain', 'listDomain'].forEach(k => { if (S[k] === d) S[k] = 'Tous'; });
+  render(); toast('Domaine supprimé');
+}
+
 let pendingCall = null;
 function openProspect(id) {
   const p = byId(id); if (!p) return;
@@ -1328,7 +1503,7 @@ function openProspect(id) {
       <a class="a-call" href="${telHref(n)}" data-calling="${p.id}" data-phone="${esc(n)}" aria-label="Appeler">${NPPrefs.icon('phone')}</a>
       <a class="a-wa" href="${waHref(n)}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(n)}" aria-label="WhatsApp">${NPPrefs.icon('wa')}</a></div></div>`).join('') || '<div class="note" style="margin-top:8px">Aucun numéro enregistré.</div>'}
     ${p.whatsapp && !(p.phones || []).some(n => phoneKey(n) === phoneKey(p.whatsapp)) ? `<div class="phone-line"><b>WhatsApp · ${fmtPhone(p.whatsapp)}</b><div class="acts"><a class="a-wa" href="${waHref(p.whatsapp)}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(p.whatsapp)}" aria-label="WhatsApp">${NPPrefs.icon('wa')}</a></div></div>` : ''}
-    ${waNum(p) ? `<div class="wa-tpl">${WA_KEYS.map(k => `<a class="chip sm" href="${waHref(waNum(p))}?text=${encodeURIComponent(waText(k, p))}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(waNum(p))}">${NPPrefs.icon('wa')}${esc(waTpl()[k].name)}</a>`).join('')}</div>` : ''}
+    ${waNum(p) ? `<div class="wa-tpl">${WA_KEYS.filter(k => !waTpl()[k].off).map(k => `<a class="chip sm" href="${waHref(waNum(p))}?text=${encodeURIComponent(waText(k, p))}" target="_blank" rel="noopener" data-calling="${p.id}" data-via="whatsapp" data-phone="${esc(waNum(p))}">${NPPrefs.icon('wa')}${esc(waTpl()[k].name)}</a>`).join('')}</div>` : ''}
     <div class="row2" style="margin-top:12px"><button class="btn primary" style="padding:16px" data-log="${p.id}">✍ Noter un appel</button><button class="btn" style="padding:16px" data-act="tarifs" data-id="${p.id}">Tarifs</button></div>
     <div class="grid2" style="margin-top:8px">
       <button class="btn" id="btnVcf1">👤 Ajouter aux contacts</button>
@@ -1344,7 +1519,7 @@ function openProspect(id) {
       <button class="btn" id="btnManSt">Appliquer</button></div></div>
     ${statusTrail(p) }
     <h2>Historique<span class="count">${calls.length}</span></h2>
-    ${calls.length ? `<div class="timeline">${calls.map(c => `<div class="tl"><div class="when">${fmtWhen(c.at)} · ${CH_LABEL[c.channel] || ''}${c.phone ? ' · ' + fmtPhone(c.phone) : ''}</div>
+    ${calls.length ? `<div class="timeline">${calls.map(c => `<div class="tl" data-lp="c" data-id="${c.id}"><div class="when">${fmtWhen(c.at)} · ${CH_LABEL[c.channel] || ''}${c.phone ? ' · ' + fmtPhone(c.phone) : ''}</div>
       <div class="what">${c.outcome === 'statut' ? 'Statut changé à la main : ' + esc(STATUS[c.status]?.label || '') : esc(OUT[c.outcome]?.label || c.outcome)}${c.nextAt ? ` <span class="note">→ ${['rdv', 'qualifie'].includes(c.outcome) ? 'RDV' : 'rappel'} ${fmtWhen(c.nextAt)}</span>` : ''}</div>
       ${c.summary ? `<div class="sum">${esc(c.summary)}</div>` : ''}
       <button class="chip sm" style="margin-top:6px" data-delcall="${c.id}">Supprimer</button></div>`).join('')}</div>` : '<div class="empty">Aucun appel noté pour l\'instant.</div>'}
@@ -1359,13 +1534,7 @@ function openProspect(id) {
     const c = { id: uid(), prospectId: p.id, at: localISO(new Date()), channel: 'manuel', phone: '', outcome: 'statut', status: to, summary: '', nextAt: keep, place: keep ? p.rdvPlace || '' : '' };
     await put('calls', c); S.calls.push(c); await recompute(p); openProspect(p.id); render(); toast('Statut mis à jour ✓');
   };
-  $('#btnDelP').onclick = async () => {
-    if (!confirm(`Supprimer la fiche « ${p.name} » et ses ${calls.length} appel(s) ?`)) return;
-    await del('prospects', p.id); for (const c of calls) await del('calls', c.id);
-    for (const k of ownKeys(p)) { await del('meta', k); delete S.ph[k]; }
-    S.prospects = S.prospects.filter(x => x.id !== p.id); S.calls = S.calls.filter(c => c.prospectId !== p.id);
-    closeSheet(); render(); toast('Fiche supprimée');
-  };
+  $('#btnDelP').onclick = () => askDel(`Supprimer « ${p.name} » ?`, calls.length ? `Avec ses ${calls.length} appel${calls.length > 1 ? 's' : ''}.` : '', () => delProspect(p));
   document.querySelectorAll('[data-delcall]').forEach(b => b.onclick = async ev => {
     ev.stopPropagation();
     if (!confirm('Supprimer cet appel du journal ?')) return;
@@ -1816,7 +1985,7 @@ function clientCard(p) {
     <div class="cl-l">Prestations souhaitées</div><div>${names(c && c.wanted)}</div>
     ${c && c.notes ? `<div class="cl-l">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(c.notes)}</div>` : ''}
     <div class="cl-l">Ventes</div>
-    ${sales.length ? sales.map(s => { const x = saleSplit(s); return `<button class="sale-row" data-act="saleedit" data-id="${p.id}" data-sale="${s.id}">
+    ${sales.length ? sales.map(s => { const x = saleSplit(s); return `<button class="sale-row" data-act="saleedit" data-id="${p.id}" data-sale="${s.id}" data-lp="sale">
         <span><b>${esc(s.label)}</b><small>${fmtWhen(s.at, false)} · encaissé ${money(x.paid)}</small></span><b>${money(x.amount)}</b></button>`; }).join('') +
       `<div class="split">
         <div><small>Total vendu</small><b>${money(tot.amount)}</b></div>
@@ -1941,7 +2110,7 @@ function waText(k, p) {
 function waCard() {
   const t = waTpl();
   return `<h2>Messages WhatsApp</h2><div class="card set-card">
-    ${WA_KEYS.map(k => `<button class="set-row" data-act="waedit" data-id="${k}"><span><b>${esc(t[k].name)}</b><small>${esc(t[k].text.slice(0, 70))}…</small></span>${NPPrefs.icon('arrow')}</button>`).join('')}</div>`;
+    ${WA_KEYS.map(k => `<button class="set-row${t[k].off ? ' off' : ''}" data-act="waedit" data-id="${k}" data-lp="wa"><span><b>${esc(t[k].name)}</b><small>${esc(t[k].text.slice(0, 70))}…</small></span>${NPPrefs.icon('arrow')}</button>`).join('')}</div>`;
 }
 function openWaEdit(k) {
   const m = waTpl()[k]; if (!m) return;
@@ -1959,7 +2128,7 @@ function openWaEdit(k) {
 }
 function catalogCard() {
   return `<h2>Catalogue des prestations</h2><div class="card set-card">
-    ${catalog().map(m => `<button class="set-row" data-act="modedit" data-id="${m.id}"><span><b>${esc(m.name)}</b><small>${esc(m.cat || '')} · ${esc(priceLabel(m))}${m.avail === false ? ' · indisponible' : ''}</small></span>${NPPrefs.icon('arrow')}</button>`).join('')}
+    ${catalog().map(m => `<button class="set-row" data-act="modedit" data-id="${m.id}" data-lp="md"><span><b>${esc(m.name)}</b><small>${esc(m.cat || '')} · ${esc(priceLabel(m))}${m.avail === false ? ' · indisponible' : ''}</small></span>${NPPrefs.icon('arrow')}</button>`).join('')}
     <button class="set-row" data-act="modedit" data-id=""><span><b>＋ Ajouter une prestation</b></span></button></div>`;
 }
 function openModEdit(id) {
@@ -2039,7 +2208,7 @@ async function loadTeam() {
   const sub = u => esc(u.email) + (u.disabled ? ' · désactivé' : u.lastSeen ? ' · vu ' + fmtWhen(localISO(new Date(u.lastSeen))) : (u.role === 'admin' ? '' : ' · jamais connecté'));
   box.innerHTML = d.users.map(u => u.role === 'admin'
     ? `<div class="set-row"><span><b>${esc(who(u))} · Admin</b><small>${sub(u)}</small></span></div>`
-    : `<button class="set-row${u.disabled ? ' off' : ''}" data-act="teamopen" data-id="${esc(u.id)}"><span><b>${esc(who(u))}</b><small>${sub(u)}</small></span><i class="chev">›</i></button>`).join('');
+    : `<button class="set-row${u.disabled ? ' off' : ''}" data-act="teamopen" data-id="${esc(u.id)}" data-lp="mb"><span><b>${esc(who(u))}</b><small>${sub(u)}</small></span><i class="chev">›</i></button>`).join('');
 }
 const genPass = () => { const a = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint32Array(12); crypto.getRandomValues(b); return [...b].map(x => a[x % a.length]).join(''); };
 let teamMail = false, teamUsers = [];

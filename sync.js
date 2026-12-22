@@ -13,7 +13,7 @@
 
   const KIND = { prospects: 'p', calls: 'c', meta: 'm' };
   const STORE = { p: 'prospects', c: 'calls', m: 'meta' };
-  const SYNC_META = ['domains', 'seq', 'userName', 'bossPhone', 'dailyGoal', 'goalHist', 'catalog', 'waTpl'];
+  const SYNC_META = ['domains', 'domainsGone', 'seq', 'userName', 'bossPhone', 'dailyGoal', 'goalHist', 'catalog', 'waTpl'];
   const LS = 'np-session';
 
   const st = { session: null, busy: false, lastOk: null, lastErr: '', pending: 0, timer: null, needsChoice: null };
@@ -139,10 +139,10 @@
             // Réglages : domaines réunis, compteur de fiches au plus haut ; sinon le plus récent.
             store.get(r.id).onsuccess = ev => {
               const loc = ev.target.result ? ev.target.result.value : undefined; let val = r.data.value;
-              if (r.id === 'domains' && Array.isArray(loc)) { val = [...new Set([...(val || []), ...loc])]; if (val.length !== (r.data.value || []).length) ob.put(entry('meta', 'domains')); }
+              if ((r.id === 'domains' || r.id === 'domainsGone') && Array.isArray(loc)) { val = [...new Set([...(val || []), ...loc])]; if (val.length !== (r.data.value || []).length) ob.put(entry('meta', r.id)); }
               else if (r.id === 'seq') { val = Math.max(+val || 0, +loc || 0); if (val !== r.data.value) ob.put(entry('meta', 'seq')); }
               else if (mine && mine.u > r.u) return;
-              store.put({ key: r.id, value: val }); if (mine && r.id !== 'domains' && r.id !== 'seq') ob.delete(k);
+              store.put({ key: r.id, value: val }); if (mine && r.id !== 'domains' && r.id !== 'domainsGone' && r.id !== 'seq') ob.delete(k);
             };
             meta = true; return;
           }
@@ -854,6 +854,7 @@
       logoutAll: id => call('/api/admin/users/logout', { id }),
       rename: (id, name) => call('/api/admin/users/name', { id, name }),
       data: id => call('/api/admin/users/data?id=' + encodeURIComponent(id), null, 'GET'),
+      remove: id => call('/api/admin/users/delete', { id }),
       reset: (id, password) => call('/api/admin/users/password', { id, password }),
       scoring: (from, to) => call('/api/admin/scoring?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), null, 'GET')
     },
