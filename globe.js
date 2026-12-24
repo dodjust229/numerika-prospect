@@ -158,7 +158,6 @@
   function relief() { return 0.045 * (1 - Math.min(1, Math.max(0, (cur.k - 1.1) / 4.5))); }
   /* Soleil réel : point subsolaire d'après l'heure UTC et la saison, ramené dans le repère de l'écran */
   function sunVec(r) {
-    if (document.documentElement.classList.contains('theme-light')) return [-.36, .44, .82]; /* thème clair : la Terre en plein jour, jamais confondue avec le fond */
     var d = new Date(), y0 = Date.UTC(d.getUTCFullYear(), 0, 0), doy = (d.getTime() - y0) / 864e5;
     var dec = -23.44 * Math.cos(2 * Math.PI * (doy + 10) / 365) * Math.PI / 180;
     var uh = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600;
@@ -170,7 +169,7 @@
     var t = proj.translate(), s = proj.scale(), r = proj.rotate(), cx = t[0] * GDPR, cyy = gc.height - t[1] * GDPR, R = s * GDPR, tt = (now / 1000) % 1000;
     if (ltT) { var e = Math.min(1, (now - ltT.t0) / ltT.ms); lt = ltT.a + (ltT.b - ltT.a) * (e * e * (3 - 2 * e)); if (e >= 1) ltT = null; }
     gl.viewport(0, 0, gc.width, gc.height); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    var nite = document.documentElement.classList.contains('theme-light') ? 0 : 1;
+    var nite = 1; /* le globe suit l'heure réelle, quel que soit le thème */
     var useMesh = mesh && mp && cur.k < 10, sv = sunVec(r), co = reduce ? 0 : (now / 1000 * 0.0009) % 1;
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(qp); gl.bindBuffer(gl.ARRAY_BUFFER, qbuf);

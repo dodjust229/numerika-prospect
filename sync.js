@@ -186,7 +186,7 @@
   async function wipeLocal(backup) {
     if (backup) { try { await exportBackup(); } catch (e) {} }
     await idb(['prospects', 'calls', 'outbox', 'meta'], 'readwrite', t => { ['prospects', 'calls', 'outbox', 'meta'].forEach(s => t.objectStore(s).clear()); });
-    try { ['np-view', 'np-call', LK, LKP, 'np-push-day', 'np-boot-last'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    try { ['np-view', 'np-call', LK, LKP, 'np-push-day', 'np-boot-last'].forEach(k => localStorage.removeItem(k)); Object.keys(localStorage).filter(k => k.startsWith('np-protect:')).forEach(k => localStorage.removeItem(k)); } catch (e) {}
     st.pending = 0; st.needsChoice = null;
     await loadAll(); S.openId = null;
   }
@@ -263,7 +263,9 @@
   async function signedIn(r, msg) {
     saveSession({ token: r.token, user: r.user, expiresAt: r.expiresAt });
     await guardOwner();
-    closeIfOpen(); toast(msg); bindTriggers(); render(); await syncNow(true);
+    closeIfOpen(); toast(msg); bindTriggers(); render();
+    if (protectDue()) protect(() => { if (typeof firstOpening === 'function') firstOpening(); });
+    await syncNow(true);
     loadMe();
   }
 
@@ -361,11 +363,11 @@
     openSheet(`<div class="sh-title">Bienvenue</div>
       ${email ? `<div class="sh-sub">${esc(email)}</div>` : ''}
       <form id="authForm" autocomplete="on"><input type="email" autocomplete="username" value="${esc(email)}" hidden>
-      ${passField('aPass', 'Choisis ton mot de passe (8 caractères minimum)', 'new-password', 'minlength="8"')}${passField('aPass2', 'Confirme le mot de passe', 'new-password')}
+      ${passField('aPass', 'Choisis ton mot de passe (8 caractères minimum)', 'new-password', 'minlength="8"')}
       ${errLine()}<button class="btn primary block" type="submit" id="aGo">Activer mon compte</button></form>`);
     onSubmit(async () => {
-      if ($('#aPass').value !== $('#aPass2').value) throw new Error('Les deux mots de passe ne sont pas identiques.');
-      try { const x = await call('/api/password/reset', { ticket, code, password: $('#aPass').value, device: device(), devId: devId() }); await signedIn(x, 'Compte activé ✓'); }
+      if ($('#aPass').value.length < 8) throw new Error('8 caractères minimum.');
+      try { const pw = $('#aPass').value, x = await call('/api/password/reset', { ticket, code, password: pw, device: device(), devId: devId() }); await signedIn(x, 'Compte activé ✓'); savePwVer(pw); }
       catch (e) { if (e.code === 'code_expired' || e.code === 'code_locked') throw new Error('Ce lien a expiré. Demande une nouvelle invitation ou utilise « Mot de passe oublié ».'); throw e; }
     });
     return true;
@@ -416,7 +418,7 @@
   // L'empreinte est vérifiée sur l'appareil avec la clé publique enregistrée ici : ça marche aussi hors ligne.
   const LK = 'np-lock', LKP = 'np-lockpw';
   const DELAYS = [[0, 'Immédiatement'], [60, 'Après 1 minute'], [300, 'Après 5 minutes'], [1800, 'Après 30 minutes']];
-  function lockCfg() { try { const c = JSON.parse(localStorage.getItem(LK) || 'null'); return c && c.cred && st.session && st.session.user && c.owner === st.session.user.id ? c : null; } catch (e) { return null; } }
+  function lockCfg() { try { const c = JSON.parse(localStorage.getItem(LK) || 'null'); return c && (c.cred || c.mode === 'pass') && st.session && st.session.user && c.owner === st.session.user.id ? c : null; } catch (e) { return null; } }
   const saveLock = c => { try { c ? localStorage.setItem(LK, JSON.stringify(c)) : localStorage.removeItem(LK); } catch (e) {} };
   const sha = async b => new Uint8Array(await crypto.subtle.digest('SHA-256', b));
   function derToRaw(d) {
@@ -443,7 +445,7 @@
     const k = c && keys.find(x => x.cred === b64e(c.rawId));
     return k && await verifyAssert(c, chal, k) ? k : null;
   }
-  async function lockOn() {
+  async function lockOn(quiet) {
     if (!pkOk() || !window.crypto || !crypto.subtle) { toast('Cet appareil ne permet pas l\'empreinte'); return false; }
     let k = await pkAdd(true);
     if (k === 'exists') { // cet appareil a déjà sa clé : on la reconnaît par une empreinte
@@ -455,9 +457,37 @@
     }
     if (!k) return false;
     saveLock({ owner: st.session.user.id, cred: k.cred, spki: k.spki, alg: k.alg, delay: 60 });
-    toast('Verrouillage activé'); return true;
+    if (!quiet) toast('Verrouillage activé'); return true;
   }
   function lockOff() { saveLock(null); }
+  // Premier démarrage d'un commercial sur un appareil : il protège son espace par empreinte ou par son mot de passe, comme un iPhone.
+  const PRK = 'np-protect:';
+  const protectAsked = () => { try { return !!(st.session && localStorage.getItem(PRK + st.session.user.id)); } catch (e) { return true; } };
+  function protectDue() { return !!(st.session && st.session.user && st.session.user.role === 'member' && !lockCfg() && !protectAsked()); }
+  async function bioAvail() { try { if (!pkOk() || !window.crypto || !crypto.subtle) return false; const f = PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable; return typeof f === 'function' ? await f.call(PublicKeyCredential) : true; } catch (e) { return false; } }
+  async function protect(done) {
+    if (!protectDue()) { if (done) done(); return; }
+    const bio = await bioAvail(), u = st.session.user.email;
+    const el = document.createElement('div'); el.className = 'applock protect'; el.id = 'protect';
+    el.innerHTML = `<div class="al-top"><div class="al-logo">${IC('lock')}</div><b>Protège ton espace</b><small>${escL(u)}</small></div>
+      <div class="pr-opts">${bio ? `<button class="pr-opt" data-pr="bio"><span class="pr-ic">${IC('finger')}</span><b>Empreinte</b></button>` : ''}
+        <button class="pr-opt" data-pr="pass"><span class="pr-ic">${IC('key')}</span><b>Mot de passe</b></button></div>
+      <div class="al-err" id="prErr"></div>`;
+    document.body.appendChild(el); document.body.classList.add('app-locked');
+    const finish = () => {
+      try { localStorage.setItem(PRK + st.session.user.id, String(Date.now())); } catch (e) {}
+      document.body.classList.remove('app-locked'); el.classList.add('out'); setTimeout(() => el.remove(), 260);
+      if (done) done();
+    };
+    el.addEventListener('click', async e => {
+      const b = e.target.closest('[data-pr]'); if (!b || el.dataset.busy) return;
+      el.dataset.busy = '1'; const er = document.getElementById('prErr'); er.textContent = '';
+      try {
+        if (b.dataset.pr === 'bio') { if (await lockOn(true)) finish(); }
+        else { saveLock({ owner: st.session.user.id, mode: 'pass', delay: 60 }); finish(); }
+      } finally { delete el.dataset.busy; }
+    });
+  }
   function lockDelaySheet() {
     const c = lockCfg(); if (!c) return;
     openSheet(`<div class="sh-title">Verrouillage automatique</div>
@@ -479,12 +509,13 @@
   function lockEl() { let el = document.getElementById('applock'); if (!el) { el = document.createElement('div'); el.id = 'applock'; el.className = 'applock'; el.addEventListener('click', lockClick); el.addEventListener('submit', lockSubmit); document.body.appendChild(el); } return el; }
   const escL = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); // l'écran verrouillé s'affiche avant app.js
   function lockFace(pass) {
-    const el = lockEl(), u = st.session && st.session.user ? st.session.user.email : '';
+    const el = lockEl(), u = st.session && st.session.user ? st.session.user.email : '', c = lockCfg(), bio = !!(c && c.cred);
+    if (!bio) pass = true;
     el.innerHTML = `<div class="al-top"><div class="al-logo">${IC('lock')}</div><b>Pulse Work</b><small>${escL(u)}</small></div>
       ${pass ? `<form class="al-form" id="alForm" autocomplete="on"><input type="email" autocomplete="username" value="${escL(u)}" hidden>
         ${passField('alPass', 'Mot de passe', 'current-password')}<div class="al-err" id="alErr"></div>
         <button class="btn primary block" type="submit" id="alGo">Déverrouiller</button></form>
-        <button class="al-alt" data-al="bio">${IC('finger')}Empreinte</button>
+        ${bio ? `<button class="al-alt" data-al="bio">${IC('finger')}Empreinte</button>` : ''}
         <button class="al-alt dim" data-al="out">Me déconnecter</button>`
       : `<button class="al-finger" data-al="bio" aria-label="Empreinte">${IC('finger')}</button><div class="al-err" id="alErr"></div>
         <button class="al-alt" data-al="pass">Utiliser le mot de passe</button>`}`;
@@ -494,7 +525,7 @@
   function showLock() {
     if (!lockCfg()) return;
     if (!locked) { locked = true; lockFace(false); document.body.classList.add('app-locked'); const a = document.activeElement; if (a && a.blur) a.blur(); }
-    if (document.visibilityState === 'visible') setTimeout(lockBio, 300);
+    if (document.visibilityState === 'visible' && lockCfg().cred) setTimeout(lockBio, 300);
   }
   const unlockCbs = [];
   function hideLock() {
@@ -504,6 +535,7 @@
   }
   async function lockBio() {
     const k = lockCfg(); if (!k) return hideLock();
+    if (!k.cred) { if (!document.getElementById('alForm')) lockFace(true); return; }
     if (!locked || lockBusy || !document.getElementById('applock') || document.getElementById('alForm')) return;
     lockBusy = true; lockErr('');
     try { if (await bioCheck([k])) hideLock(); else lockErr('Empreinte non reconnue'); }
@@ -531,7 +563,7 @@
   document.addEventListener('visibilitychange', () => {
     const c = lockCfg(); if (!c) return;
     if (document.visibilityState === 'hidden') { if (!locked) { hiddenAt = Date.now(); if (!c.delay) showLock(); } return; }
-    if (locked) { lockBio(); return; }
+    if (locked) { if (c.cred) lockBio(); return; }
     if (hiddenAt && Date.now() - hiddenAt >= c.delay * 1000) showLock();
     hiddenAt = 0;
   });
@@ -755,8 +787,8 @@
     const dl = lk ? (DELAYS.find(d => d[0] === lk.delay) || DELAYS[1])[1] : '';
     return `<h2>Confidentialité et sécurité</h2>
       <div class="card set-card">
-        ${pkOk() ? `<label class="set-row toggle">${IC('finger')}<span><b>Verrouillage par empreinte</b></span><input type="checkbox" id="lockTog" ${lk ? 'checked' : ''}></label>
-        ${lk ? row('clock', 'Verrouillage automatique', dl, 'lockdelay') : ''}` : ''}
+        <label class="set-row toggle">${IC(lk && !lk.cred ? 'key' : 'finger')}<span><b>Verrouillage</b>${lk ? `<small>${lk.cred ? 'Empreinte' : 'Mot de passe'}</small>` : ''}</span><input type="checkbox" id="lockTog" ${lk ? 'checked' : ''}></label>
+        ${lk ? row('clock', 'Verrouillage automatique', dl, 'lockdelay') : ''}
         ${row('key', 'Connexion par empreinte', n ? `${n} appareil${n > 1 ? 's' : ''}` : '', 'pkopen')}
         ${row('qr', 'Ouvrir sur un ordinateur', '', 'qrscan')}
         ${row('devices', 'Appareils connectés', '', 'devices')}
@@ -774,7 +806,7 @@
       try { const d = await call('/api/push/prefs', { prefs: { [c.dataset.k]: c.checked } }); st.push.prefs = d.prefs; } catch (e) { c.checked = !c.checked; toast(e.code === 'net' ? 'Hors ligne' : e.message); }
     });
     const lt = document.getElementById('lockTog');
-    if (lt) lt.onchange = async () => { lt.disabled = true; try { if (lt.checked) { if (!(await lockOn())) lt.checked = false; } else lockOff(); } finally { lt.disabled = false; } refreshUi(); };
+    if (lt) lt.onchange = async () => { lt.disabled = true; try { if (lt.checked) { if (await bioAvail()) { if (!(await lockOn())) lt.checked = false; } else { saveLock({ owner: st.session.user.id, mode: 'pass', delay: 60 }); toast('Verrouillage activé'); } } else lockOff(); } finally { lt.disabled = false; } refreshUi(); };
     const t = document.getElementById('twoStep');
     if (t) t.onchange = async () => { try { await call('/api/settings', { twoStep: t.checked }); if (st.me) st.me.user.twoStep = t.checked; toast(t.checked ? 'Connexion en deux étapes activée' : 'Connexion en deux étapes désactivée'); } catch (e) { t.checked = !t.checked; toast(e.message); } };
   }
@@ -844,6 +876,7 @@
       return res.blob();
     },
     get locked() { return locked; },
+    protect, protectDue,
     onUnlock(f) { if (!locked) f(); else unlockCbs.push(f); },
     get isAdmin() { return !!(st.session && st.session.user && st.session.user.role === 'admin'); },
     admin: {

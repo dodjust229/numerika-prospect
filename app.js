@@ -368,7 +368,7 @@ function bootMsg(el) {
 let beatT = null;
 function bootBeat() {
   clearInterval(beatT); let n = 0;
-  const go = () => { try { if (navigator.vibrate) navigator.vibrate([18, 110, 24]); } catch (e) {} if (++n >= 2) clearInterval(beatT); };
+  const go = () => { try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate([18, 110, 24]); } catch (e) {} if (++n >= 2) clearInterval(beatT); };
   beatT = setTimeout(() => { go(); beatT = setInterval(go, 700); }, 1350);
 }
 // Après « Accéder à mon espace » : le tableau de bord se construit et entre, une seule fois par lancement.
@@ -383,6 +383,15 @@ function enterApp(goTab, instant) {
   if (afterEnter) { const f = afterEnter; afterEnter = null; setTimeout(f, instant ? 0 : 500); }
 }
 let afterEnter = null;
+// Premier démarrage après connexion (compte neuf ou nouvel appareil) : l'ouverture se joue aussi, puis l'accueil.
+function firstOpening() {
+  if (isLocked() || document.getElementById('boot')) return;
+  const el = document.createElement('div'); el.id = 'boot'; el.className = 'boot';
+  document.body.appendChild(el);
+  entered = false; S.tab = 'home'; history.replaceState({ tab: 'home' }, '', '#home');
+  try { sessionStorage.removeItem('np-in'); } catch (e) {}
+  render(); opening(el, 'home');
+}
 // Barre de feu : les flammes montent avec les appels jusqu'à l'objectif.
 function fireBar(pct, cls = '') {
   return `<div class="firebar ${cls}${pct >= 100 ? ' full' : ''}" style="--p:${pct}%" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="fb-fill"><i class="fb-tongues"></i><i class="fb-embers"></i></div></div>`;
@@ -527,7 +536,11 @@ function viewHome() {
       <h1 class="h-hello">${homeGreeting(h)}</h1>
       <div class="h-goal" aria-label="Objectif du jour"><div class="h-goal-top"><span>${I('flame')}Objectif du jour</span>${streak > 1 ? `<em class="streak" title="Série">${I('flame')}${streak}</em>` : ''}<b>${h.callsToday} / ${goal}</b></div>${fireBar(pct)}</div>
     </div>
-    <aside class="h-side">
+    ${!S.prospects.length && !S.calls.length ? `<aside class="h-side"><div class="card h-start">
+      <span class="h-ic">${I('users')}</span><b>Ta liste de prospects</b>
+      <button class="btn block primary" data-act="import">${I('download')}Importer une liste</button>
+      <button class="btn block" data-act="addp">${I('plus')}Ajouter un prospect</button>
+    </div></aside>` : `<aside class="h-side">
       <div class="h-grid">
         ${tile('calls', 'phone', h.callsToday, "Appels aujourd'hui", `objectif ${goal}`)}
         ${tile('todo', 'users', h.todo.length, 'Prospects à contacter', 'jamais appelés')}
@@ -545,7 +558,7 @@ function viewHome() {
           <div class="spark" aria-hidden="true">${h.perDay.map((n, i) => `<i class="${i === 6 ? 'now' : ''}" style="height:${Math.round(n / max * 100)}%"></i>`).join('')}</div>
         </div>
       </button>
-    </aside>
+    </aside>`}
     <div class="h-bar"><button class="h-cta" data-goto="today"><span>Lancer les appels</span>${I('arrow')}</button></div>
   </section>`;
 }
@@ -913,7 +926,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v30</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v31</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';
@@ -943,7 +956,7 @@ function viewData() {
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     <h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v30 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v31 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -1013,6 +1026,7 @@ const actions = {
   waedit(t) { openWaEdit(t.dataset.id); },
   geo: () => useGeo(true),
   import: () => { const fi = $('#fileInput'); fi.value = ''; fi.click(); },
+  addp: () => openEdit(null),
   template: () => download('modele-import-prospects.csv', TEMPLATE_CSV, 'text/csv;charset=utf-8'),
   async paste() { try { const t = await navigator.clipboard.readText(); S.whoQuery = t.trim(); render(); } catch (e) { toast('Appuie longuement dans la case et choisis « Coller ».'); } },
   clearwho() { S.whoQuery = ''; render(); },
@@ -2333,6 +2347,7 @@ function openTeamPass(id, email) {
   };
   if (isLocked()) { entered = true; wasLocked = true; document.body.classList.remove('pre-entry'); render(); fadeBoot(boot); } // pas connecté : l'écran de connexion est l'entrée
   else if (callBack || qrHash || again) { if (boot) boot.remove(); enterApp(null, true); } // retour d'appel, QR ou rechargement : pas de deuxième ouverture
+  else if (window.NPSync && NPSync.protectDue()) { render(); NPSync.protect(() => opening(boot, 'home')); afterEnter = null; } // premier démarrage d'un commercial : il protège d'abord son espace
   else { render(); opening(boot, 'home'); afterEnter = null; } // après l'ouverture : le tableau de bord
   try { localStorage.setItem('np-intro-day', dayKey(new Date())); } catch (e) {}
   if ('serviceWorker' in navigator) {

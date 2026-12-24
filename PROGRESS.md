@@ -308,3 +308,15 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Transitions : la fiche glisse en se fermant ; toutes les confirmations (15) passent par une fenêtre de l'app au lieu de celle du navigateur.
 - Textes : tutoiement partout dans l'app (les messages aux prospects et le catalogue gardent « vous ») ; phrase retirée de l'écran de connexion.
 - Tests : 14 suites jsdom, photos 14/14, appui long 21/21, ouverture et verrou OK, v30 8/8. Cache v37.
+
+## v31 (24 déc. 2026, cache v38) — premier démarrage d'un commercial, thème clair, globe à l'heure
+- Demande de Kevin avant d'inviter un commercial : e-mail, thème clair, premier accès « empreinte ou mot de passe façon iPhone ».
+- E-mail : serveur en ligne = dépôt (empreinte SHA-256 identique), /api/open mail et mailReady true. Parcours local (MAIL_DEV) : invitation, lien 72 h unique, premier mot de passe, code nouvel appareil, renvoi, mot de passe oublié : OK. Pas de journal Worker (observabilité coupée) : aucun envoi réel constaté de notre côté.
+- Premier démarrage (rôle member, une fois par appareil, redemandé après déconnexion) : invitation avec un seul champ mot de passe → écran « Protège ton espace » (Empreinte si l'appareil en a une, Mot de passe) → ouverture → accueil.
+- Verrou en mode mot de passe (np-lock { mode: 'pass' }) : écran verrouillé avec mot de passe seul. Réglages : interrupteur « Verrouillage » (Empreinte ou Mot de passe).
+- Compte neuf : accueil sans tuiles à zéro, carte « Ta liste de prospects » (Importer une liste / Ajouter un prospect).
+- Thème clair sur toute l'app (accueil, connexion, fiches ouvertes depuis l'accueil, verrou). Le ciel et le globe gardent l'heure réelle ; textes posés sur le ciel en clair avec ombre.
+- globe.js : plus de « plein jour forcé » en thème clair (sunVec réel, nite = 1 dans les deux thèmes).
+- Console : vibration de l'ouverture seulement après un premier toucher.
+- Tests : 14 suites jsdom OK (v19 adapté au champ unique), flow OK, v28 14/14, v29 21/21 (attente de fin de suppression), v30 8/8, /tmp/pw/first.js (mot de passe 15/15, empreinte 10/10, ordinateur et sombre OK).
+- Pas vu : vrai téléphone Android (vraie empreinte), 3D réelle du globe la nuit en thème clair.
