@@ -47,12 +47,6 @@ h2 .count{background:rgba(255,255,255,.07);border:1px solid var(--line);color:va
 .pros .last{color:#c3c6cd;font-size:12.5px;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .badge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:650;padding:3px 9px;border-radius:999px;border:1px solid transparent;white-space:nowrap}
 /* Statuts : six couleurs du cahier des charges */
-.b-gray{background:rgba(160,164,174,.12);color:#c9cbd1;border-color:rgba(160,164,174,.28)}
-.b-yellow{background:rgba(226,192,92,.13);color:#ecd07e;border-color:rgba(226,192,92,.38)}
-.b-blue{background:rgba(122,162,232,.14);color:#a3bff0;border-color:rgba(122,162,232,.38)}
-.b-green{background:rgba(98,199,146,.14);color:var(--green);border-color:rgba(98,199,146,.4)}
-.b-violet{background:rgba(169,143,230,.15);color:#c5b2f0;border-color:rgba(169,143,230,.4)}
-.b-red{background:rgba(229,116,126,.12);color:#f0a0a8;border-color:rgba(229,116,126,.35)}
 .due{font-size:12px;font-weight:700;color:var(--gold)}.due.late{color:var(--red)}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
@@ -299,7 +293,7 @@ h1,h2,h3,.sh-title,.hero .big{letter-spacing:-.2px}
 .h-perf{-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .h-perf-head small{display:flex;align-items:center;gap:4px}.h-perf-head small .ic{width:15px;height:15px}
 .spark i{background:rgba(56,217,245,.28)}
-/* Grande barre « Accéder à mon espace » */
+/* Grande barre de l'accueil */
 .h-bar{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:10px 14px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(180deg,transparent,rgba(4,10,24,.85) 45%);pointer-events:none}
 .h-cta{pointer-events:auto;width:100%;max-width:720px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;border:0;border-radius:18px;padding:18px 22px;font-size:17px;font-weight:750;letter-spacing:-.1px;color:var(--on-acc);background:linear-gradient(100deg,#9ff3ff,var(--gold) 45%,#8f86ff);box-shadow:0 14px 34px -12px rgba(56,217,245,.65),inset 0 1px 0 rgba(255,255,255,.6);cursor:pointer;transition:transform .15s var(--ease),filter .2s}
 .h-cta .ic{width:24px;height:24px;stroke-width:2.2}
@@ -493,30 +487,11 @@ html.theme-light body .wa-tpl .chip{color:#16794a;background:rgba(47,193,113,.10
 body.reveal #app{animation:appIn .7s cubic-bezier(.2,.8,.2,1) both}
 @keyframes appIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){body.reveal #app{animation:none}}
-/* ---------- Ouverture Pulse : logo qui vibre, halo qui décompte ---------- */
+/* ---------- Ouverture : le salut ---------- */
 .boot{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:24px 20px calc(24px + env(safe-area-inset-bottom));background:radial-gradient(90% 60% at 50% 34%,#12305a 0,#071226 58%,#02060f 100%);transition:opacity .6s ease}
 .boot.out{opacity:0;pointer-events:none}
 .boot-core{display:grid;justify-items:center;gap:20px;animation:bootFade .5s ease both}
-.boot-orb{position:relative;width:132px;height:132px;border:0;padding:0;background:none;border-radius:50%;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.boot-mark{position:absolute;inset:18px;border-radius:50%;overflow:hidden;box-shadow:0 0 44px rgba(56,217,245,.5);animation:bootBeat 1.4s ease-in-out infinite;will-change:transform}
-.boot-mark img{width:100%;height:100%;object-fit:cover;display:block}
-.boot-ring{position:absolute;inset:18px;border-radius:50%;border:2px solid rgba(127,233,255,.7);opacity:0;animation:bootRing 1.4s ease-out infinite}
-.boot-ring.r2{animation-delay:.7s}
-.boot-halo{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
-.boot-halo circle{fill:none;stroke-width:2.5}
-.boot-halo .h-bg{stroke:rgba(127,233,255,.14)}
-.boot-halo .h-fg{stroke:#7fe9ff;stroke-linecap:round;stroke-dasharray:351.9;stroke-dashoffset:0;filter:drop-shadow(0 0 4px rgba(127,233,255,.8))}
-.boot.run .boot-halo .h-fg{animation:bootHalo var(--d,20s) linear both}
-.boot-count{position:absolute;left:50%;bottom:-11px;transform:translateX(-50%);min-width:30px;padding:3px 8px;border-radius:99px;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;color:#bff4ff;background:#06142a;border:1px solid rgba(127,233,255,.45)}
-.boot-name{font-weight:800;letter-spacing:6px;font-size:15px;color:#eafaff;margin-top:6px}
-.boot-name span{color:#7fe9ff}
-.boot-go{margin-top:8px;padding:13px 26px;border-radius:99px;border:1px solid rgba(127,233,255,.5);background:linear-gradient(180deg,rgba(127,233,255,.16),rgba(127,233,255,.06));color:#e9fbff;font:inherit;font-size:14px;font-weight:750;letter-spacing:.3px;cursor:pointer;opacity:0;animation:bootFade .6s .9s ease both;box-shadow:0 0 24px -6px rgba(56,217,245,.6)}
-.boot-go:active,.boot-orb:active .boot-mark{transform:scale(.97)}
 @keyframes bootFade{from{opacity:0}to{opacity:1}}
-@keyframes bootBeat{0%,48%,100%{transform:scale(1);box-shadow:0 0 30px rgba(56,217,245,.4)}12%{transform:scale(1.09);box-shadow:0 0 58px rgba(56,217,245,.8)}22%{transform:scale(1)}32%{transform:scale(1.05);box-shadow:0 0 48px rgba(56,217,245,.65)}}
-@keyframes bootRing{0%{opacity:.8;transform:scale(1)}100%{opacity:0;transform:scale(1.55)}}
-@keyframes bootHalo{from{stroke-dashoffset:0}to{stroke-dashoffset:351.9}}
-@media (prefers-reduced-motion:reduce){.boot-ring{display:none}.boot-mark,.boot-core,.boot-go{animation:none;opacity:1}}
 .seg.scope{display:flex;gap:4px;padding:4px;border-radius:12px;margin:0 0 12px;background:rgba(255,255,255,.05)}
 .seg.scope button{flex:1;padding:9px;border:0;border-radius:9px;font:inherit;font-weight:700;color:var(--muted);background:none;cursor:pointer}
 .seg.scope button.on{color:var(--on-acc);background:linear-gradient(100deg,#9ff3ff,var(--gold))}
@@ -582,14 +557,6 @@ body.app-locked{overflow:hidden}
 .boot-msg:empty{display:none}
 .bm-date{text-transform:capitalize;color:#9fdcf0;font-size:13px;font-weight:600;letter-spacing:.4px}
 .bm-head{margin:8px 0 16px;font-size:clamp(22px,6.4vw,28px);line-height:1.18;font-weight:800;color:#fff;letter-spacing:-.2px;text-shadow:0 2px 18px rgba(0,0,0,.55)}
-.bm-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.bm-chip{display:grid;justify-items:center;gap:2px;padding:11px 6px 10px;border-radius:16px;background:rgba(10,26,52,.55);border:1px solid rgba(127,233,255,.16);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
-.bm-chip .ic{width:18px;height:18px;color:#7fe9ff}
-.bm-chip b{font-size:22px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;line-height:1.1}
-.bm-chip small{font-size:11px;color:#a9bdd9;font-weight:600}
-.bm-chip.hot .ic{color:#ff9b3d;filter:drop-shadow(0 0 6px rgba(255,120,30,.8));animation:flick 1.6s ease-in-out infinite}
-.bm-chip.hot b{color:#ffd9a8}
-@keyframes flick{0%,100%{transform:scale(1) rotate(0)}30%{transform:scale(1.08) rotate(-3deg)}60%{transform:scale(.96) rotate(2deg)}}
 
 /* Barre de feu (objectif du jour) */
 .firebar{position:relative;height:12px;margin-top:12px;border-radius:99px;background:rgba(255,255,255,.07);box-shadow:inset 0 1px 2px rgba(0,0,0,.4)}
@@ -608,68 +575,32 @@ body.app-locked{overflow:hidden}
 @keyframes fbFull{0%,100%{box-shadow:0 0 14px rgba(255,100,20,.55)}50%{box-shadow:0 0 26px rgba(255,150,40,.9)}}
 .h-goal-top .streak{margin-left:auto;margin-right:10px;display:inline-flex;align-items:center;gap:3px;font-style:normal;font-weight:800;color:#ffcf8f;font-size:13px}
 .h-goal-top .streak .ic{width:15px;height:15px;color:#ff9b3d;filter:drop-shadow(0 0 5px rgba(255,120,30,.7))}
-@media (prefers-reduced-motion:reduce){.fb-fill::after,.fb-tongues,.fb-embers,.firebar.full .fb-fill,.bm-chip.hot .ic{animation:none}}
+@media (prefers-reduced-motion:reduce){.fb-fill::after,.fb-tongues,.fb-embers,.firebar.full .fb-fill{animation:none}}
 /* v25 · Réglages › Notifications : types en retrait sous l'interrupteur principal */
 .set-row.toggle.sub{padding-left:50px}
 .set-row.toggle.sub b{font-weight:600;font-size:14px}
 
-/* v26 · Ouverture : rien derrière, le bureau numérique accueille, puis on entre */
+/* v32 · Ouverture : rien derrière, la collègue salue, puis l'app entre toute seule */
 body.pre-entry #app{visibility:hidden}
 body.pre-entry #globe,body.pre-entry #globe-gl{opacity:0}
-.boot-core.ws{gap:14px;width:100%;max-width:400px}
-.ws-scene{width:min(330px,88vw);margin-bottom:4px}
-.ws-svg{display:block;width:100%;height:auto;overflow:visible}
-.ws-svg *{transform-box:fill-box}
-.ws-wire{fill:none;stroke:rgba(200,225,255,.32);stroke-width:1.2}
-.ws-garland{display:none}.boot.xmas .ws-garland{display:inline}
-.ws-bulb rect{fill:#6f7f99}.ws-bulb ellipse{opacity:.22}
-.b-g ellipse{fill:#ffd36b;--gl:rgba(255,211,107,.9)}.b-r ellipse{fill:#ff5d6c;--gl:rgba(255,93,108,.9)}.b-c ellipse{fill:#7fe9ff;--gl:rgba(127,233,255,.9)}.b-v ellipse{fill:#7dffa8;--gl:rgba(125,255,168,.9)}
-.boot.run .ws-bulb ellipse{animation:bulbOn .25s calc(.15s + var(--i) * .06s) forwards,twinkle 1.9s calc(1.4s + var(--i) * .17s) ease-in-out infinite}
-@keyframes bulbOn{to{opacity:1;filter:drop-shadow(0 0 4px var(--gl))}}
-@keyframes twinkle{0%,100%{opacity:1;filter:drop-shadow(0 0 4px var(--gl))}50%{opacity:.45;filter:none}}
-.ws-floor{opacity:0}.boot.run .ws-floor{animation:fadeIn .6s .2s forwards}
-.ws-desk{fill:rgba(127,233,255,.12);stroke:rgba(127,233,255,.38);stroke-width:1;opacity:0}
-.boot.run .ws-desk{animation:fadeIn .4s calc(.3s + var(--i) * .12s) forwards}
-.ws-mate .ws-scr{fill:#0b1f3a;stroke:rgba(127,233,255,.5);stroke-width:1}.ws-base{fill:rgba(127,233,255,.45)}
-.ws-laptop{opacity:0}.boot.run .ws-laptop{animation:fadeIn .3s calc(.35s + var(--i) * .12s) forwards}
-.ws-shine{opacity:0}.boot.run .ws-shine{animation:fadeIn .5s calc(.6s + var(--i) * .15s) forwards}
-.boot.run .ws-scr{animation:scrOn .4s calc(.6s + var(--i) * .15s) forwards}
-@keyframes scrOn{to{fill:#2a7fa8;stroke:#9ff3ff}}
-.m-p{--mc:#a99bff;--md:#7b6ce0}.m-c{--mc:#7fe9ff;--md:#2fb3d6}.m-t{--mc:#6fe3c4;--md:#2fae8c}
-.ws-torso{fill:var(--md)}.ws-head{fill:var(--mc)}.ws-eye{fill:#06142a}.ws-smile{fill:none;stroke:#06142a;stroke-width:1.8;stroke-linecap:round}
-.ws-hat{fill:#e5394f}.ws-pom{fill:#fff}
-.ws-arm path{stroke:var(--md);stroke-width:7;stroke-linecap:round;fill:none}.ws-arm circle{fill:var(--mc)}
-.ws-body{opacity:0;transform-origin:50% 100%}
-.boot.run .ws-body{animation:mateUp .55s calc(.7s + var(--i) * .16s) cubic-bezier(.2,1.5,.4,1) forwards}
-@keyframes mateUp{from{opacity:0;transform:translateY(34px) scale(.92)}to{opacity:1;transform:none}}
-.ws-arm{transform-origin:0% 100%}
-.boot.run .ws-arm{animation:wave .42s calc(1.35s + var(--i) * .1s) ease-in-out 4 alternate}
-@keyframes wave{from{transform:rotate(-18deg)}to{transform:rotate(22deg)}}
-.boot.run .m-c .ws-body{animation:mateUp .55s .86s cubic-bezier(.2,1.5,.4,1) forwards,hop .5s 1.4s ease-in-out 2}
-@keyframes hop{50%{transform:translateY(-7px)}}
-.ws-bubble{opacity:0;transform-origin:50% 100%}
-.ws-bubble rect,.ws-bubble path{fill:#fff}
-.ws-bubble text{fill:#06142a;font-size:14px;font-weight:800;font-family:inherit}
-.boot.run .ws-bubble{animation:pop .45s 1.45s cubic-bezier(.2,1.6,.4,1) forwards}
+.boot{cursor:pointer;padding-left:0;padding-right:0}
+.boot-core.salut{gap:8px;width:100%;max-width:560px}
+.boot-core.salut .boot-msg{box-sizing:border-box;max-width:400px;padding:0 20px}
+.salut-scene{position:relative;width:min(400px,100vw,60vh);aspect-ratio:800/780}
+@media (min-width:900px){.salut-scene{width:min(540px,62vh)}}
+.salut-scene video,.salut-scene img{display:block;width:100%;height:100%}
+.salut-bulle{position:absolute;right:58.5%;bottom:74%;width:max-content;max-width:40%;box-sizing:border-box;padding:9px 13px;border-radius:18px 18px 5px 18px;background:#fff;color:#06142a;font-size:15px;line-height:1.25;font-weight:800;text-align:center;text-wrap:balance;opacity:0;transform-origin:100% 100%;box-shadow:0 14px 30px -12px rgba(0,0,0,.6)}
+.salut-bulle:empty{display:none}
+.boot.run .salut-bulle{animation:pop .4s .62s cubic-bezier(.2,1.5,.4,1) forwards}
+.boot .bm-date,.boot .bm-head{opacity:0}
+.boot.run .bm-date{animation:upIn .45s .1s forwards}
+.boot.run .bm-head{animation:upIn .5s .2s forwards}
+@media (prefers-reduced-motion:reduce){.boot *{animation:none!important;opacity:1!important}}
 @keyframes pop{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
-@keyframes fadeIn{to{opacity:1}}
-.boot-core.ws .boot-msg{animation:none}
-.boot-core.ws .bm-date,.boot-core.ws .bm-head,.boot-core.ws .bm-chip,.boot-core.ws .boot-go{opacity:0;animation:none}
-.boot.run .boot-core.ws .bm-date{animation:upIn .5s 1.75s forwards}
-.boot.run .boot-core.ws .bm-head{animation:upIn .55s 1.95s forwards}
-.boot.run .boot-core.ws .bm-chip{animation:upIn .45s calc(2.25s + var(--i) * .12s) forwards}
-.boot.run .boot-core.ws .boot-go{animation:upIn .5s 2.75s forwards}
 @keyframes upIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
-.bm-chip.goal .ic{color:#ffb36b}
+.boot.now.run{z-index:420}
 .boot.leave .boot-core{transition:opacity .38s ease,transform .38s ease;opacity:0;transform:scale(1.04)}
 .boot.leave{transition:opacity .4s .1s ease;opacity:0}
-@media (prefers-reduced-motion:reduce){.boot .ws-svg *,.boot-core.ws *{animation:none!important;opacity:1!important}}
-.boot-core.ws .bm-chips{display:flex;justify-content:center;flex-wrap:wrap}
-.boot-core.ws .bm-chip{flex:1 1 0;max-width:118px}
-.ws-floor{opacity:0}.boot.run .ws-floor{animation:floorIn .8s .2s forwards}
-@keyframes floorIn{to{opacity:.55}}
-.bm-sub{margin:-6px auto 16px;max-width:330px;font-size:15.5px;line-height:1.45;color:#c9dcf2;font-weight:500}
-.boot-core.ws .bm-sub{opacity:0}.boot.run .boot-core.ws .bm-sub{animation:upIn .55s 2.1s forwards}
 
 /* v27 · Fond spatial vivant derrière le globe (space.js), ambiance selon l'heure */
 #space{position:fixed;inset:0;z-index:0;display:block;pointer-events:none;transition:opacity .6s ease}

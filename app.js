@@ -261,33 +261,23 @@ function renderGate() {
   $('#view').innerHTML = viewGate();
   if (window.NPGlobe) { NPGlobe.setPins([]); NPGlobe.screen('home'); }
 }
-// Dernière activité : sert à rejouer l'animation après une longue pause.
-const IDLE_MS = 3 * 36e5;
-const markActive = () => { try { localStorage.setItem('np-active', String(Date.now())); } catch (e) {} };
-function introDue() {
-  let day = '', act = 0; try { day = localStorage.getItem('np-intro-day') || ''; act = +localStorage.getItem('np-active') || 0; } catch (e) {}
-  return day !== dayKey(new Date()) || Date.now() - act > IDLE_MS;
+// Dernière présence dans l'app (np-active) : gardée pendant l'usage et à la sortie, pour savoir combien de temps il est parti.
+const AWAY_MS = 30 * 6e4;
+const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) {} };
+const markActive = () => { if (entered && !(window.NPSync && NPSync.locked)) lsSet('np-active', Date.now()); };
+// 'jour' : première ouverture du jour ; 'retour' : revenu après 30 min ou plus ; '' : sortie courte, il retrouve son écran.
+function salutDue() {
+  const day = lsGet('np-intro-day'), gone = Date.now() - (+lsGet('np-active') || 0);
+  if (day && gone < AWAY_MS) return '';
+  return day === dayKey(new Date()) ? 'retour' : 'jour';
 }
-/* Ouverture Pulse Work : une seule fois par lancement de l'app, après l'empreinte.
-   Le bureau numérique s'allume, l'équipe salue, puis la phrase du jour et « Accéder à mon espace ».
-   Le tableau de bord n'est construit qu'après ce bouton : rien n'est visible derrière. */
+/* Le salut : la collègue lève les yeux et salue, puis l'app s'ouvre toute seule. Un appui passe.
+   Il se joue à la première ouverture du jour, puis à chaque retour après 30 min ou plus (app relancée ou restée ouverte). */
 let entered = false;
-const SCENE = `<svg class="ws-svg" viewBox="0 0 320 196" aria-hidden="true">
-  <defs><radialGradient id="wsGlow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#7fe9ff" stop-opacity=".55"/><stop offset="1" stop-color="#7fe9ff" stop-opacity="0"/></radialGradient></defs>
-  <g class="ws-garland"><path class="ws-wire" d="M8 18 Q84 52 160 26 Q236 52 312 18"/>
-    ${[[24,26,'g'],[48,35,'r'],[72,40,'c'],[96,40,'v'],[120,35,'g'],[144,28,'r'],[176,28,'c'],[200,35,'v'],[224,40,'g'],[248,40,'r'],[272,35,'c'],[296,26,'v']].map(([x, y, c], i) => `<g class="ws-bulb b-${c}" style="--i:${i}"><rect x="${x - 1.6}" y="${y - 3}" width="3.2" height="3" rx="1"/><ellipse cx="${x}" cy="${y + 3.6}" rx="3.4" ry="4.6"/></g>`).join('')}</g>
-  <ellipse class="ws-floor" cx="160" cy="152" rx="150" ry="16" fill="url(#wsGlow)"/>
-  ${[[72, 'p', 0], [160, 'c', 1], [248, 't', 2]].map(([x, c, i]) => `<g class="ws-mate m-${c}" style="--i:${i}" transform="translate(${x} 0)">
-    <g class="ws-body"><path class="ws-torso" d="M-22 150 Q-22 112 0 110 Q22 112 22 150 Z"/><circle class="ws-head" cx="0" cy="${i === 1 ? 92 : 96}" r="${i === 1 ? 15 : 13}"/>
-      <circle class="ws-eye" cx="-4.5" cy="${i === 1 ? 90 : 94}" r="1.7"/><circle class="ws-eye" cx="4.5" cy="${i === 1 ? 90 : 94}" r="1.7"/><path class="ws-smile" d="M-5 ${i === 1 ? 97 : 100} Q0 ${i === 1 ? 102 : 105} 5 ${i === 1 ? 97 : 100}"/>
-      ${i === 1 ? '<path class="ws-hat" d="M-15 82 Q-2 58 16 70 L13 80 Z"/><circle class="ws-pom" cx="17" cy="69" r="3.6"/>' : ''}
-      <g class="ws-arm"><path d="M15 122 L30 98" /><circle cx="31" cy="95" r="4.2"/></g></g>
-    <rect class="ws-desk" x="-34" y="138" width="68" height="9" rx="3"/>
-    <g class="ws-laptop"><rect class="ws-scr" x="-15" y="120" width="30" height="18" rx="2.5"/><rect class="ws-base" x="-19" y="137" width="38" height="3" rx="1.5"/><ellipse class="ws-shine" cx="0" cy="129" rx="22" ry="14" fill="url(#wsGlow)"/></g>
-  </g>`).join('')}
-  <g class="ws-bubble"><rect x="104" y="40" width="112" height="28" rx="14"/><path d="M152 67 L160 76 L166 67 Z"/><text x="160" y="58.5" text-anchor="middle" id="wsHello"></text></g>
-</svg>`;
-const BOOT_HTML = `<div class="boot-core ws"><div class="ws-scene">${SCENE}</div><div class="boot-msg"></div><button class="boot-go" type="button">Accéder à mon espace</button></div>`;
+// Safari ne lit pas la transparence du WebM : il garde l'image fixe, comme les appareils réglés sur « moins d'animations ».
+const salutStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches || (/AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent));
+const salutHtml = still => `<div class="boot-core salut"><div class="salut-scene">${still ? '<img src="salut/pose.webp" alt="">' : '<video muted playsinline preload="auto" poster="salut/debut.webp" src="salut/salut.webm"></video>'}<div class="salut-bulle"></div></div><div class="boot-msg"></div></div>`;
 function fadeBoot(el) { if (!el) return; el.classList.add('out'); setTimeout(() => el.remove(), 650); }
 // Série : jours d'affilée avec l'objectif atteint (aujourd'hui compte dès qu'il est atteint, sinon la série court depuis hier).
 function callsOn(day) { let n = 0; for (const c of S.calls) if (isCall(c) && c.at.slice(0, 10) === day) n++; return n; }
@@ -313,7 +303,7 @@ function seasonOf(d) {
   return wd === 1 ? 'lundi' : wd === 5 ? 'vendredi' : (wd === 0 || wd === 6) ? 'weekend' : 'semaine';
 }
 const TAILS = {
-  noel: ['Avant Noël, les entreprises bouclent leurs budgets : c\'est le moment de les appeler.', 'Les fêtes approchent, et les clients de janvier se décrochent maintenant.', 'Décembre récompense ceux qui appellent pendant que les autres ralentissent.', 'Le bureau est décoré, les prospects sont prêts. À toi de jouer.'],
+  noel: ['Avant Noël, les entreprises bouclent leurs budgets : c\'est le moment de les appeler.', 'Les fêtes approchent, et les clients de janvier se décrochent maintenant.', 'Décembre récompense ceux qui appellent pendant que les autres ralentissent.'],
   noeljour: ['Joyeux Noël. Le bureau veille, et tes prospects seront là demain.', 'Belles fêtes. Chaque appel de cette année a compté.'],
   finan: ['Dernière ligne droite de l\'année : on la termine en beauté.', 'Les derniers jours de l\'année préparent un très beau janvier.', 'Fin d\'année : les rendez-vous pris maintenant ouvrent l\'année qui vient.'],
   nouvelan: [`Nouvelle année, nouveaux clients. ${new Date().getFullYear()} commence au téléphone.`, 'Bonne année. Les entreprises rouvrent leurs agendas : soyons les premiers.', 'Janvier, c\'est le mois où l\'on choisit ses prestataires. Appelons.'],
@@ -333,7 +323,6 @@ function bootFact(b) {
   if (b.week >= 10) return `${b.week} appels en 7 jours.`;
   return '';
 }
-function bootLines(b, d = new Date()) { return TAILS[seasonOf(d)]; }
 function bootPick(lines) {
   let last = ''; try { last = localStorage.getItem('np-boot-last') || ''; } catch (e) {}
   const day = Math.floor(Date.now() / 864e5); let k = day % lines.length;
@@ -341,29 +330,41 @@ function bootPick(lines) {
   try { localStorage.setItem('np-boot-last', lines[k]); } catch (e) {}
   return lines[k];
 }
-function bootHello(b, d = new Date()) {
-  const n = b.name ? ' ' + b.name.split(' ')[0] : '', h = d.getHours(), m = d.getMonth() + 1, j = d.getDate();
-  if (m === 12 && (j === 24 || j === 25)) return `Joyeux Noël${n} !`;
-  if (m === 1 && j === 1) return `Bonne année${n} !`;
-  return (h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir') + n + ' !';
+const dayPart = d => { const h = d.getHours(); return h < 5 ? 'soir' : h < 12 ? 'matin' : h < 18 ? 'aprem' : 'soir'; };
+const BACK = {
+  matin: ['Te revoilà, {n} !', 'Rebonjour {n} !', 'Contente de te revoir, {n} !'],
+  aprem: ['Te revoilà, {n} !', 'Bon retour, {n} !', 'Contente de te revoir, {n} !', 'Rebonjour {n} !'],
+  soir: ['Te revoilà, {n} !', 'Rebonsoir {n} !', 'Contente de te revoir, {n} !', 'Bon retour, {n} !']
+};
+function bootHello(b, kind, d = new Date()) {
+  const n = b.name ? b.name.split(' ')[0] : '', put = s => n ? s.replace('{n}', n) : s.replace(/,? \{n\}/, ''), part = dayPart(d), m = d.getMonth() + 1, j = d.getDate();
+  const [lastPart, lastTxt] = lsGet('np-salut').split('|'); let s;
+  if (kind === 'retour') {
+    if (lastPart === 'matin' && part === 'aprem') s = 'Te revoilà, {n}. Bon après-midi !';
+    else if (lastPart && lastPart !== 'soir' && part === 'soir') s = 'Te revoilà, {n}. Bonsoir !';
+    else { const l = BACK[part].filter(x => x !== lastTxt); s = l[Math.floor(Math.random() * l.length)]; }
+  } else s = m === 12 && (j === 24 || j === 25) ? 'Joyeux Noël {n} !' : m === 1 && j === 1 ? 'Bonne année {n} !' : { matin: 'Bonjour {n} !', aprem: 'Bon après-midi {n} !', soir: 'Bonsoir {n} !' }[part];
+  lsSet('np-salut', part + '|' + s);
+  return put(s);
 }
-// Seulement des chiffres positifs : un zéro ne motive pas.
-function bootChips(b) {
-  const s = (k, a, z = 's') => k > 1 ? a + z : a;
-  const all = [['flame', b.streak, s(b.streak, 'jour') + ' de feu', 'hot'], ['phone', b.yc, s(b.yc, 'appel') + ' hier'], ['calendar', b.rdv, 'RDV en 7 jours'], ['star', b.clients, s(b.clients, 'client') + ' ce mois'], ['phone', b.week, 'appels en 7 jours'], ['users', b.todo, s(b.todo, 'prospect') + ' à appeler']];
-  const out = []; for (const c of all) if (c[1] > 0 && out.length < 3 && !(c[0] === 'phone' && out.some(x => x[0] === 'phone'))) out.push(c);
-  if (out.length < 3) out.push(['flame', b.goal, 'objectif du jour', 'goal']);
-  return out.slice(0, 3);
+// Au retour : ce qui l'attend, en une ligne, ou rien.
+function backLine(b) {
+  const now = new Date(), s = (k, x) => k > 1 ? x + 's' : x;
+  const due = S.prospects.filter(p => p.nextAt && p.nextType !== 'rdv' && !CLOSED.includes(p.status) && new Date(p.nextAt) <= now).length;
+  if (due) return `${due} ${s(due, 'rappel')} à faire maintenant.`;
+  if (b.today >= b.goal) return 'Objectif du jour déjà atteint.';
+  if (b.today) return `Encore ${b.goal - b.today} ${s(b.goal - b.today, 'appel')} pour ton objectif.`;
+  return '';
 }
-function bootMsg(el) {
+function bootMsg(el, kind) {
   const box = el.querySelector('.boot-msg'); if (!box || !S.calls) return;
-  const b = bootStats(), I = NPPrefs.icon, now = new Date(), date = now.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' });
-  const hello = el.querySelector('#wsHello');
-  if (hello) { hello.textContent = bootHello(b, now); try { const w = Math.max(96, Math.min(300, hello.getComputedTextLength() + 30)), r = el.querySelector('.ws-bubble rect'); r.setAttribute('width', w); r.setAttribute('x', 160 - w / 2); } catch (e) {} }
-  el.classList.toggle('xmas', now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 6));
-  const fact = bootFact(b), tail = bootPick(bootLines(b, now));
-  box.innerHTML = `<div class="bm-date">${esc(date)}</div>${fact ? `<h1 class="bm-head">${esc(fact)}</h1><p class="bm-sub">${esc(tail)}</p>` : `<h1 class="bm-head">${esc(tail)}</h1>`}
-    <div class="bm-chips">${bootChips(b).map(([ic, v, l, cls = ''], i) => `<div class="bm-chip ${cls}" style="--i:${i}">${I(ic)}<b>${v}</b><small>${esc(l)}</small></div>`).join('')}</div>`;
+  const b = bootStats(), now = new Date();
+  const bub = el.querySelector('.salut-bulle'); bub.textContent = bootHello(b, kind, now);
+  // Sur deux lignes, la bulle se resserre autour du texte.
+  requestAnimationFrame(() => { const r = document.createRange(); r.selectNodeContents(bub); const w = Math.max(0, ...[...r.getClientRects()].map(x => x.width)); if (w) bub.style.width = Math.ceil(w) + 27 + 'px'; });
+  const line = kind === 'retour' ? backLine(b) : bootFact(b) || bootPick(TAILS[seasonOf(now)]);
+  const date = kind === 'retour' ? '' : `<div class="bm-date">${esc(now.toLocaleDateString(NPPrefs.loc(), { weekday: 'long', day: 'numeric', month: 'long' }))}</div>`;
+  box.innerHTML = date + (line ? `<h1 class="bm-head">${esc(line)}</h1>` : '');
 }
 let beatT = null;
 function bootBeat() {
@@ -371,16 +372,15 @@ function bootBeat() {
   const go = () => { try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate([18, 110, 24]); } catch (e) {} if (++n >= 2) clearInterval(beatT); };
   beatT = setTimeout(() => { go(); beatT = setInterval(go, 700); }, 1350);
 }
-// Après « Accéder à mon espace » : le tableau de bord se construit et entre, une seule fois par lancement.
+// Après le salut (ou tout de suite) : l'app se construit et entre, une seule fois par lancement.
 function enterApp(goTab, instant) {
   if (entered) return; entered = true;
-  try { sessionStorage.setItem('np-in', '1'); } catch (e) {}
   if (goTab && goTab !== S.tab && $('#sheet').classList.contains('hidden')) { S.tab = goTab; history.pushState({ tab: goTab }, '', '#' + goTab); }
   document.body.classList.remove('pre-entry');
   if (!instant) document.body.classList.add('reveal');
   render(); window.scrollTo(0, 0); markActive();
   if (!instant) setTimeout(() => document.body.classList.remove('reveal'), 900);
-  if (afterEnter) { const f = afterEnter; afterEnter = null; setTimeout(f, instant ? 0 : 500); }
+  if (afterEnter) { const f = afterEnter; afterEnter = null; setTimeout(f, instant || !goTab ? 0 : 500); }
 }
 let afterEnter = null;
 // Premier démarrage après connexion (compte neuf ou nouvel appareil) : l'ouverture se joue aussi, puis l'accueil.
@@ -389,41 +389,64 @@ function firstOpening() {
   const el = document.createElement('div'); el.id = 'boot'; el.className = 'boot';
   document.body.appendChild(el);
   entered = false; S.tab = 'home'; history.replaceState({ tab: 'home' }, '', '#home');
-  try { sessionStorage.removeItem('np-in'); } catch (e) {}
-  render(); opening(el, 'home');
+  render(); salut(el, 'jour', () => enterApp('home'));
 }
 // Barre de feu : les flammes montent avec les appels jusqu'à l'objectif.
 function fireBar(pct, cls = '') {
   return `<div class="firebar ${cls}${pct >= 100 ? ' full' : ''}" style="--p:${pct}%" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><div class="fb-fill"><i class="fb-tongues"></i><i class="fb-embers"></i></div></div>`;
 }
-function opening(el, goTab) {
-  if (!el) return;
-  el.innerHTML = BOOT_HTML; el.dataset.on = '1';
-  let gone = false;
-  const play = () => { bootMsg(el); el.classList.add('run'); bootBeat(); };
-  if (window.NPSync && NPSync.locked) NPSync.onUnlock(() => setTimeout(play, 200)); else play();
-  el.onclick = e => {
-    if (gone || !e.target.closest('.boot-go')) return; gone = true; clearInterval(beatT); clearTimeout(beatT);
-    el.classList.add('leave');
-    setTimeout(() => { enterApp(goTab); el.remove(); }, 420);
+// Joue le salut dans el, après l'empreinte s'il y en a une, puis appelle done.
+function salut(el, kind, done) {
+  if (!el) return done();
+  const still = salutStill(); let over = false, cap = 0;
+  el.innerHTML = salutHtml(still); el.dataset.on = '1';
+  const end = () => {
+    if (over) return; over = true;
+    clearTimeout(cap); clearInterval(beatT); clearTimeout(beatT); removeEventListener('keydown', key);
+    lsSet('np-intro-day', dayKey(new Date()));
+    el.classList.add('leave'); setTimeout(() => { done(); el.remove(); }, 380);
   };
+  const key = e => { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); end(); } };
+  const play = () => {
+    bootMsg(el, kind); el.classList.add('run'); bootBeat();
+    el.onclick = end; addEventListener('keydown', key);
+    cap = setTimeout(end, still ? 1800 : 3600); // jamais bloqué si la vidéo tarde
+    const v = el.querySelector('video');
+    if (v) { v.muted = true; v.onended = end; v.play().catch(() => { clearTimeout(cap); cap = setTimeout(end, 1800); }); }
+  };
+  if (window.NPSync && NPSync.locked) NPSync.onUnlock(() => setTimeout(play, 200)); else play();
+}
+// Un appel est parti de l'app il y a moins de 2 h : c'est la note d'appel qui s'ouvre, pas le salut.
+const callOut = () => { try { const c = JSON.parse(lsGet('np-call') || 'null'); return !!(c && Date.now() - c.t < 2 * 36e5); } catch (e) { return false; } };
+// Un texte est en train d'être écrit : on ne passe rien devant.
+const typing = () => [...document.querySelectorAll('textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=search]):not(#whoQ)')].some(i => i.offsetParent && i.value !== i.defaultValue);
+// L'app est restée ouverte derrière : au retour, le salut passe par-dessus et l'écran en dessous ne bouge pas.
+function salutBack() {
+  if (!entered || isLocked() || document.getElementById('boot') || callOut() || typing()) return;
+  const kind = salutDue(); if (!kind) return;
+  const el = document.createElement('div'); el.id = 'boot'; el.className = 'boot now';
+  document.body.appendChild(el); document.body.classList.add('pre-entry');
+  const f = document.activeElement;
+  salut(el, kind, () => { document.body.classList.remove('pre-entry'); markActive(); if (f && f !== document.body && f.focus) f.focus({ preventScroll: true }); });
 }
 document.addEventListener('pointerdown', markActive, { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) salutBack(); if (!document.getElementById('boot')) markActive(); });
+window.addEventListener('pagehide', () => { if (!document.hidden) markActive(); });
 // Un rappel revient dans la file à son heure, même si l'écran reste ouvert.
 let dueSeen = -1;
 setInterval(() => {
   if (document.hidden || isLocked() || !entered) return;
+  if (!document.getElementById('boot')) markActive();
   const now = new Date(), n = S.prospects.filter(p => p.nextAt && p.nextType !== 'rdv' && !CLOSED.includes(p.status) && new Date(p.nextAt) < now).length;
   if (dueSeen >= 0 && n !== dueSeen && ['today', 'home'].includes(S.tab) && $('#sheet').classList.contains('hidden')) { const y = window.scrollY; render(); window.scrollTo(0, y); }
   dueSeen = n;
 }, 60000);
-document.addEventListener('visibilitychange', markActive);
 
 /* ---------- Rendu principal ---------- */
 function render() {
   if (LP && LP.el) { LP.redo = true; return; } // un appui long est en cours : on redessine juste après
   if (isLocked()) { wasLocked = true; return renderGate(); }
-  if (!entered) { document.body.classList.add('pre-entry'); $('#view').innerHTML = ''; return; } // rien n'est construit avant « Accéder à mon espace »
+  if (!entered) { document.body.classList.add('pre-entry'); $('#view').innerHTML = ''; return; } // rien n'est construit avant la fin du salut
   document.body.classList.remove('locked');
   if (wasLocked) { wasLocked = false; S.tab = 'home'; history.replaceState({ tab: 'home' }, '', '#home'); }
   document.querySelectorAll('.bottom button').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
@@ -2336,8 +2359,8 @@ function openTeamPass(id, email) {
   S.tab = start;
   if (start !== 'home') history.pushState({ tab: start }, '', '#' + start);
   const boot = $('#boot');
-  let callBack = false; try { const c = JSON.parse(localStorage.getItem('np-call') || 'null'); callBack = !!(c && Date.now() - c.t < 2 * 36e5); } catch (e) {}
-  let again = false; try { again = sessionStorage.getItem('np-in') === '1'; } catch (e) {}
+  const callBack = callOut();
+  const due = salutDue();
   // Retour à l'écran quitté et à l'appel en cours, une fois dans l'espace.
   if (recent && start === last.tab) afterEnter = () => {
     if (last.y) requestAnimationFrame(() => window.scrollTo(0, last.y));
@@ -2346,10 +2369,10 @@ function openTeamPass(id, email) {
     else if (last.open && byId(last.open)) openProspect(last.open);
   };
   if (isLocked()) { entered = true; wasLocked = true; document.body.classList.remove('pre-entry'); render(); fadeBoot(boot); } // pas connecté : l'écran de connexion est l'entrée
-  else if (callBack || qrHash || again) { if (boot) boot.remove(); enterApp(null, true); } // retour d'appel, QR ou rechargement : pas de deuxième ouverture
-  else if (window.NPSync && NPSync.protectDue()) { render(); NPSync.protect(() => opening(boot, 'home')); afterEnter = null; } // premier démarrage d'un commercial : il protège d'abord son espace
-  else { render(); opening(boot, 'home'); afterEnter = null; } // après l'ouverture : le tableau de bord
-  try { localStorage.setItem('np-intro-day', dayKey(new Date())); } catch (e) {}
+  else if (callBack || qrHash || !due) { if (boot) boot.remove(); enterApp(null, true); } // retour d'appel, QR ou sortie courte : tout de suite son écran
+  else if (window.NPSync && NPSync.protectDue()) { render(); NPSync.protect(() => salut(boot, 'jour', () => enterApp('home'))); afterEnter = null; } // premier démarrage d'un commercial : il protège d'abord son espace
+  else if (due === 'retour' || TABS.includes(hash)) { render(); salut(boot, due, () => enterApp()); } // dans la même journée : l'écran qu'il a quitté ; une notification ou un raccourci : l'écran demandé
+  else { render(); afterEnter = null; salut(boot, due, () => enterApp('home')); } // première ouverture du jour : l'accueil
   if ('serviceWorker' in navigator) {
     // Appui sur une notification : l'app déjà ouverte va à l'écran concerné.
     navigator.serviceWorker.addEventListener('message', e => { const t = e.data && typeof e.data.goto === 'string' ? e.data.goto.replace('#', '') : ''; if (TABS.includes(t) && !isLocked() && entered) { S.tab = t; history.pushState({ tab: t }, '', '#' + t); render(); window.scrollTo(0, 0); } });

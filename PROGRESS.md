@@ -320,3 +320,11 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Console : vibration de l'ouverture seulement après un premier toucher.
 - Tests : 14 suites jsdom OK (v19 adapté au champ unique), flow OK, v28 14/14, v29 21/21 (attente de fin de suppression), v30 8/8, /tmp/pw/first.js (mot de passe 15/15, empreinte 10/10, ordinateur et sombre OK).
 - Pas vu : vrai téléphone Android (vraie empreinte), 3D réelle du globe la nuit en thème clair.
+
+## v32 (29 déc. 2026, cache v39) — ouverture : une collègue en 3D qui salue, sans bouton
+
+- Les trois bonshommes SVG, la guirlande, le chapeau et le bouton « Accéder à mon espace » sont retirés. À la place : un personnage modélisé en 3D (`salut/salut.webm`, 2,6 s, fond transparent ; `salut/debut.webp` = première image ; `salut/pose.webp` = image fixe pour Safari et « moins d'animations »). Sources : dossier du projet `pulse-work/personnage-3d/`.
+- `salutDue()` : `jour` à la première ouverture du jour, `retour` après 30 min ou plus d'absence (`AWAY_MS`, `np-active`), rien après une sortie courte. Vaut pour l'app relancée et pour l'app restée ouverte (`salutBack`, sur `visibilitychange`).
+- Première ouverture : « Bonjour Kevin ! » puis l'accueil. Retour : mots de retour (`BACK`), jamais deux fois de suite les mêmes (`np-salut`), puis l'écran quitté.
+- Jamais devant une note ou une fiche en cours de saisie (`typing`) ni après un appel de moins de 2 h (`callOut`). Un appui passe. Avec un verrou, le salut attend l'empreinte. Vidéo absente ou lente : l'app s'ouvre au plus tard après 3,6 s.
+- `sw.js` : la vidéo est gardée pour le hors connexion et servie par morceaux (206).

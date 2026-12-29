@@ -4,7 +4,7 @@ window.NP_EN = {
   // En-tête, barre du bas, accueil
   "Pulse Work · Suivi d'appels": 'Pulse Work · Call tracker', "Revenir à l'accueil": 'Back to home', 'Nouveau prospect': 'New prospect', 'Réglages': 'Settings',
   "Aujourd'hui": 'Today', 'Prospects': 'Prospects', 'Qui appelle ?': 'Who is calling?', 'Stats': 'Stats', 'Données': 'Data',
-  'Accéder à mon espace': 'Open my workspace', 'Objectif du jour': "Today's goal", 'Globe interactif': 'Interactive globe',
+  'Objectif du jour': "Today's goal", 'Globe interactif': 'Interactive globe',
   'Glissez pour tourner · touchez un repère · bouton globe pour explorer': 'Drag to spin · tap a marker · globe button to explore',
   "Appels aujourd'hui": 'Calls today', 'Prospects à contacter': 'Prospects to contact', 'Prochains rendez-vous': 'Upcoming meetings', 'Rappels en attente': 'Pending callbacks',
   'jamais appelés': 'never called', 'aucun prévu': 'none planned', 'aucun en retard': 'none overdue', 'Tes 7 derniers jours': 'Your last 7 days', 'Voir les stats': 'See stats',
@@ -81,7 +81,7 @@ window.NP_EN = {
   'lun': 'Mon', 'mar': 'Tue', 'mer': 'Wed', 'jeu': 'Thu', 'ven': 'Fri', 'sam': 'Sat', 'dim': 'Sun',
   // v16 : connexion obligatoire, animation d'ouverture
   'Créer un compte': 'Create an account', "Vos prospects restent protégés : rien ne s'affiche sans connexion.": 'Your prospects stay protected: nothing shows until you sign in.',
-  'Passer': 'Skip', 'Tarifs': 'Prices', 'Vendre': 'Sell', 'Grille complète (PDF)': 'Full price list (PDF)', 'Ouvrir': 'Open', 'Sur devis': 'On quote', 'Facturation': 'Billing', 'Une fois': 'One-off', 'Par mois': 'Monthly', 'Ce qui est inclus (une ligne par élément)': 'What is included (one line each)', 'E-mail': 'Email', 'Accéder à mon espace': 'Open my workspace', 'ACCÉDER À MON ESPACE': 'OPEN MY WORKSPACE',
+  'Passer': 'Skip', 'Tarifs': 'Prices', 'Vendre': 'Sell', 'Grille complète (PDF)': 'Full price list (PDF)', 'Ouvrir': 'Open', 'Sur devis': 'On quote', 'Facturation': 'Billing', 'Une fois': 'One-off', 'Par mois': 'Monthly', 'Ce qui est inclus (une ligne par élément)': 'What is included (one line each)', 'E-mail': 'Email', 'ACCÉDER À MON ESPACE': 'OPEN MY WORKSPACE',
   "Chaque appel est une nouvelle opportunité. Aujourd'hui, faisons avancer les choses.": 'Every call is a new opportunity. Today, let\'s move things forward.',
   'Le client de demain attend peut-être ton appel de ce matin.': "Tomorrow's client may be waiting for this morning's call.",
   'Un « non » te rapproche du prochain « oui ». On décroche ?': 'Every "no" brings you closer to the next "yes". Ready to call?',
@@ -125,10 +125,18 @@ window.NP_EN = {
   // v25 · notifications
   'Notifications': 'Notifications', 'Rappels de fiches': 'Record callbacks', 'Rendez-vous': 'Meetings', 'Paliers': 'Levels', 'Série de jours': 'Day streak', 'Rappel du matin': 'Morning reminder', 'Équipe': 'Team',
   'Indisponibles sur ce navigateur': 'Not available in this browser', 'Bloquées par le navigateur': 'Blocked by the browser', 'Notifications bloquées par le navigateur': 'Notifications blocked by the browser', 'Notifications non autorisées': 'Notifications not allowed', 'Notifications activées': 'Notifications on',
+  // v32 · salut
+  'Te revoilà !': 'Welcome back!', 'Bon retour !': 'Welcome back!', 'Contente de te revoir !': 'Good to see you again!', 'Rebonjour !': 'Hello again!', 'Rebonsoir !': 'Good evening again!', 'Bonjour !': 'Good morning!', 'Bon après-midi !': 'Good afternoon!', 'Bonsoir !': 'Good evening!',
+  'Te revoilà. Bon après-midi !': 'Welcome back. Good afternoon!', 'Te revoilà. Bonsoir !': 'Welcome back. Good evening!', 'Joyeux Noël !': 'Merry Christmas!', 'Bonne année !': 'Happy New Year!',
   // v26 · ouverture
   'Lancer les appels': 'Start calling', 'Activer mon compte': 'Activate my account', 'objectif du jour': 'daily goal', 'RDV en 7 jours': 'meetings in 7 days', 'appels en 7 jours': 'calls in 7 days', 'Objectif du jour déjà atteint.': 'Daily goal already reached.'
 };
 window.NP_EN_RX = [
+  // v32 · salut
+  ['Te revoilà, (.+)\\. Bon après-midi !', 'Welcome back, $1. Good afternoon!'], ['Te revoilà, (.+)\\. Bonsoir !', 'Welcome back, $1. Good evening!'],
+  ['(?:Te revoilà|Bon retour), (.+) !', 'Welcome back, $1!'], ['Contente de te revoir, (.+) !', 'Good to see you again, $1!'], ['Rebonjour (.+) !', 'Hello again, $1!'], ['Rebonsoir (.+) !', 'Good evening again, $1!'],
+  ['Bonjour (.+) !', 'Good morning, $1!'], ['Bon après-midi (.+) !', 'Good afternoon, $1!'], ['Bonsoir (.+) !', 'Good evening, $1!'], ['Joyeux Noël (.+) !', 'Merry Christmas, $1!'], ['Bonne année (.+) !', 'Happy New Year, $1!'],
+  ['(\\d+) rappels? à faire maintenant\\.', '$1 callback(s) due now.'], ['Encore (\\d+) appels? pour ton objectif\\.', '$1 more call(s) to reach your goal.'],
   ['(\\d+) rappels t\'attendent, (.+)\\. On s\'y met \\?', '$1 callbacks are waiting for you, $2. Shall we?'],
   ['(\\d+) rappels t\'attendent\\. On s\'y met \\?', '$1 callbacks are waiting for you. Shall we?'],
   ['Un rappel t\'attend(, .+)?\\. On s\'y met \\?', 'A callback is waiting for you$1. Shall we?'],
