@@ -1979,9 +1979,9 @@ async function wipeAll() {
 }
 
 /* ---------- v16 étape 3 : catalogue, fiches clients, ventes et commissions ---------- */
-// Règle validée : commission commerciale = 40 % du MONTANT TOTAL de la vente, part Pulse Work = 60 %.
-// Calculée sur la vente totale, quel que soit le calendrier de paiement du client.
-const RATE_SELLER = 0.40, RATE_HOUSE = 0.60;
+// Commission : calculée sur le MONTANT TOTAL de la vente, quel que soit le calendrier de paiement du client.
+// v33 : affichée seulement à l'administrateur (Scoring › Équipe) ; les commerciaux voient « Total des gains ».
+const RATE_SELLER = 0.40;
 /* Catalogue officiel : les deux grilles de Kevin (Grille tarifaire sites web + Catalogue des prestations), prix et contenus repris tels quels. */
 const GRID_DOCS = { sites: 'docs/grille-sites-web.pdf', catalogue: 'docs/catalogue-prestations.pdf' };
 const DEFAULT_CATALOG = [
@@ -2014,14 +2014,15 @@ const catalog = () => (Array.isArray(S.catalog) && S.catalog.length && !S.catalo
 const modById = id => catalog().find(m => m.id === id);
 const money = n => (Math.round(+n || 0)).toLocaleString(NPPrefs.loc()).replace(/\u202f|\u00a0/g, ' ') + ' FCFA';
 const toInt = v => Math.max(0, Math.round(+String(v ?? '').replace(/[^\d]/g, '') || 0));
-const saleSplit = s => { const a = +s.amount || 0, paid = Math.min(a, +s.paid || 0); return { amount: a, seller: a * RATE_SELLER, house: a * RATE_HOUSE, paid, due: a - paid }; };
+const saleSplit = s => { const a = +s.amount || 0, paid = Math.min(a, +s.paid || 0); return { amount: a, paid, due: a - paid }; };
+const totalLabel = own => isAdmin() ? own : 'Total des gains';
 const CLIENT_STATES = { opportunite: 'Opportunité', negociation: 'En négociation', gagne: 'Vente conclue', perdu: 'Perdue' };
 async function saveP(p) { p.updatedAt = localISO(new Date()); await put('prospects', p); }
 
 function clientCard(p) {
   const c = p.client, sales = p.sales || [];
   if (!c && !sales.length) return `<button class="btn block" style="margin-top:8px" data-act="clientedit" data-id="${p.id}">🗂 Créer la fiche client</button>`;
-  const tot = sales.reduce((a, s) => { const x = saleSplit(s); a.amount += x.amount; a.seller += x.seller; a.house += x.house; a.paid += x.paid; a.due += x.due; return a; }, { amount: 0, seller: 0, house: 0, paid: 0, due: 0 });
+  const tot = sales.reduce((a, s) => { const x = saleSplit(s); a.amount += x.amount; a.paid += x.paid; a.due += x.due; return a; }, { amount: 0, paid: 0, due: 0 });
   const names = ids => (ids || []).map(id => modById(id)).filter(Boolean).map(m => `<span class="tag">${esc(m.name)}</span>`).join(' ') || '<span class="note">—</span>';
   const rows = [['Responsable', c && c.resp], ['WhatsApp', c && c.whatsapp ? fmtPhone(c.whatsapp) : ''], ['Secteur', c && c.sector], ['Adresse', c && c.address]].filter(x => x[1]);
   return `<div class="card cl-card">
@@ -2034,9 +2035,7 @@ function clientCard(p) {
     ${sales.length ? sales.map(s => { const x = saleSplit(s); return `<button class="sale-row" data-act="saleedit" data-id="${p.id}" data-sale="${s.id}" data-lp="sale">
         <span><b>${esc(s.label)}</b><small>${fmtWhen(s.at, false)} · encaissé ${money(x.paid)}</small></span><b>${money(x.amount)}</b></button>`; }).join('') +
       `<div class="split">
-        <div><small>Total vendu</small><b>${money(tot.amount)}</b></div>
-        ${isAdmin() ? '' : `<div><small>Commission (40 %)</small><b class="c-sel">${money(tot.seller)}</b></div>
-        <div><small>Pulse Work (60 %)</small><b>${money(tot.house)}</b></div>`}
+        <div><small>${totalLabel('Total vendu')}</small><b>${money(tot.amount)}</b></div>
         <div><small>Encaissé</small><b>${money(tot.paid)}</b></div>
         <div><small>Reste à encaisser</small><b class="${tot.due ? 'c-due' : ''}">${money(tot.due)}</b></div></div>`
       : '<div class="note">Aucune vente</div>'}
@@ -2081,7 +2080,7 @@ function openSaleEdit(id, saleId, modId) {
     ${s.id ? '<button class="btn danger block" style="margin-top:8px" id="slDel">Supprimer cette vente</button>' : ''}
     <button class="btn ghost block" data-open="${p.id}">Revenir à la fiche</button>`);
   const upd = () => { const x = saleSplit({ amount: toInt($('#slAmt').value), paid: toInt($('#slPaid').value) });
-    $('#slSplit').innerHTML = `${isAdmin() ? '' : `<div><small>Commission (40 %)</small><b class="c-sel">${money(x.seller)}</b></div><div><small>Pulse Work (60 %)</small><b>${money(x.house)}</b></div>`}<div><small>Reste à encaisser</small><b>${money(x.due)}</b></div>`; };
+    $('#slSplit').innerHTML = `<div><small>Reste à encaisser</small><b>${money(x.due)}</b></div>`; };
   $('#slMod').onchange = () => { const m = modById($('#slMod').value); if (m) { if (!$('#slLbl').value.trim()) $('#slLbl').value = m.name; if (m.price && !toInt($('#slAmt').value)) $('#slAmt').value = m.price; } upd(); };
   ['#slAmt', '#slPaid'].forEach(k => $(k).oninput = upd); upd();
   $('#slSave').onclick = async () => {
@@ -2093,7 +2092,7 @@ function openSaleEdit(id, saleId, modId) {
     p.sales = [...(p.sales || []).filter(x => x.id !== row.id), row].sort((a, b) => String(a.at).localeCompare(String(b.at)));
     if (!p.client) p.client = { resp: '', whatsapp: p.whatsapp || '', sector: p.domain || '', address: p.city || '', offered: [], wanted: [], state: 'gagne', notes: '' };
     else if (p.client.state !== 'gagne') p.client.state = 'gagne';
-    await saveP(p); openProspect(p.id); render(); toast(isAdmin() ? 'Vente enregistrée ✓' : `Vente enregistrée · commission ${money(amount * RATE_SELLER)}`);
+    await saveP(p); openProspect(p.id); render(); toast('Vente enregistrée ✓');
   };
   if ($('#slDel')) $('#slDel').onclick = async () => { if (!await NPPrefs.ask('Supprimer cette vente ?')) return; p.sales = (p.sales || []).filter(x => x.id !== s.id); await saveP(p); openProspect(p.id); render(); toast('Vente supprimée'); };
 }
@@ -2206,12 +2205,10 @@ function salesIn(r) {
   return out;
 }
 function scoringMoney(r) {
-  const ss = salesIn(r), t = ss.reduce((a, s) => { const x = saleSplit(s); a.amount += x.amount; a.seller += x.seller; a.house += x.house; a.paid += x.paid; a.due += x.due; return a; }, { amount: 0, seller: 0, house: 0, paid: 0, due: 0 });
-  return `<h2>Ventes et commissions<span class="count">${ss.length}</span></h2>
+  const ss = salesIn(r), t = ss.reduce((a, s) => { const x = saleSplit(s); a.amount += x.amount; a.paid += x.paid; a.due += x.due; return a; }, { amount: 0, paid: 0, due: 0 });
+  return `<h2>${isAdmin() ? 'Ventes et commissions' : 'Ventes'}<span class="count">${ss.length}</span></h2>
     <div class="card"><div class="split big">
-      <div><small>Chiffre d'affaires</small><b>${money(t.amount)}</b></div>
-      ${isAdmin() ? '' : `<div><small>Ma commission (40 %)</small><b class="c-sel">${money(t.seller)}</b></div>
-      <div><small>Part Pulse Work (60 %)</small><b>${money(t.house)}</b></div>`}
+      <div><small>${totalLabel("Chiffre d'affaires")}</small><b>${money(t.amount)}</b></div>
       <div><small>Encaissé</small><b>${money(t.paid)}</b></div>
       <div><small>Reste à encaisser</small><b class="${t.due ? 'c-due' : ''}">${money(t.due)}</b></div></div>
     ${ss.length ? `<div style="margin-top:10px">${ss.map(s => `<button class="sale-row" data-open="${s.p.id}"><span><b>${esc(s.label)}</b><small>${esc(s.p.name)} · ${fmtWhen(s.at, false)}</small></span><b>${money(s.amount)}</b></button>`).join('')}</div>`

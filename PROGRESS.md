@@ -328,3 +328,11 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Première ouverture : « Bonjour Kevin ! » puis l'accueil. Retour : mots de retour (`BACK`), jamais deux fois de suite les mêmes (`np-salut`), puis l'écran quitté.
 - Jamais devant une note ou une fiche en cours de saisie (`typing`) ni après un appel de moins de 2 h (`callOut`). Un appui passe. Avec un verrou, le salut attend l'empreinte. Vidéo absente ou lente : l'app s'ouvre au plus tard après 3,6 s.
 - `sw.js` : la vidéo est gardée pour le hors connexion et servie par morceaux (206).
+
+## v33 (31 déc. 2026, cache v40) — « Total des gains » chez les commerciaux
+
+- Demande de Kevin : un commercial ne voit plus ni commission, ni pourcentage, ni part de Pulse Work. Il voit « Total des gains » (montant total de ses ventes) dans Scoring et sur la fiche client ; la saisie d'une vente ne montre que le reste à encaisser ; message « Vente enregistrée ✓ ».
+- Administrateur : rien ne change (Scoring › Équipe garde les commissions, au total et par compte).
+- Aucune donnée ni aucun calcul du serveur modifié.
+- Tests (API et base locales, données inventées, navigateur 390×844) : commercial avec et sans vente, administrateur, français et anglais, vente enregistrée. Administrateur : mêmes chiffres avant et après.
+- Pas vu : vrai téléphone.
