@@ -5,6 +5,9 @@
  *   les suppressions sont douces (la donnée reste en base), un compteur par utilisateur sert de curseur.
  * - Isolation : chaque requête ne lit et n'écrit que les lignes de l'utilisateur du jeton. */
 
+import { acces, allume, formation, adminFormation, suivi, SUIVI } from './formation.js';
+import { envoyer, retirer } from './envoi.js';
+
 const PBKDF2_ITER = 100000;          // maximum accepté par Workers
 const SESSION_DAYS = 90;
 const MAX_ROWS = 300;                // lignes envoyées par requête
@@ -176,12 +179,13 @@ async function hashPassword(password) {
 }
 const checkPasswordRules = p => typeof p === 'string' && p.length >= 8 && p.length <= 200;
 const pub = u => ({ id: u.id, email: u.email, role: u.role, emailVerified: !!u.email_verified, twoStep: !!u.two_step });
+const moi = async (env, u) => ({ ...pub(u), access: await acces(env, u) }); // v35 : l'accès (ouvert, formation, bloque) est décidé ici, jamais sur le téléphone
 
 async function auth(req, env) {
   const m = /^Bearer\s+([A-Za-z0-9_-]{20,})$/.exec(req.headers.get('Authorization') || '');
   if (!m) return null;
   const th = await sha256(m[1]);
-  const row = await env.DB.prepare(`SELECT s.user_id, s.expires_at, s.last_seen, s.dev_hash, u.id, u.email, u.role, u.email_verified, u.two_step, u.disabled, u.pk_required, u.pass_hash, u.salt, u.iterations
+  const row = await env.DB.prepare(`SELECT s.user_id, s.expires_at, s.last_seen, s.dev_hash, u.id, u.email, u.role, u.email_verified, u.two_step, u.disabled, u.access, u.pk_required, u.pass_hash, u.salt, u.iterations
     FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`).bind(th).first();
   if (!row || row.disabled) return null;
   const now = Date.now();
@@ -236,7 +240,7 @@ async function login(req, env) {
     if (ticket) return json(req, env, 200, { needCode: true, ticket, sentTo: maskEmail(u.email) });
   }
   const s = await newSession(env, u.id, b.device, b.devId);
-  return json(req, env, 200, { user: pub(u), ...s });
+  return json(req, env, 200, { user: await moi(env, u), ...s });
 }
 
 async function loginCode(req, env) {
@@ -245,7 +249,7 @@ async function loginCode(req, env) {
   const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(row.user_id).first();
   if (!u) return err(req, env, 400, 'code_expired', 'Code expiré.');
   const s = await newSession(env, u.id, b.device || row.device, b.devId);
-  return json(req, env, 200, { user: pub(u), ...s });
+  return json(req, env, 200, { user: await moi(env, u), ...s });
 }
 
 async function forgot(req, env) {
@@ -278,7 +282,7 @@ async function resetPassword(req, env) {
   ]);
   await forgetDevices(env, row.user_id, null);
   const s = await newSession(env, row.user_id, b.device || row.device, b.devId);
-  return json(req, env, 200, { user: pub({ ...u, email_verified: 1 }), ...s });
+  return json(req, env, 200, { user: await moi(env, { ...u, email_verified: 1 }), ...s });
 }
 
 async function changePassword(req, env, user) {
@@ -350,9 +354,9 @@ const nameOf = d => { try { const v = JSON.parse(d || 'null'); return v && typeo
 async function adminUsers(req, env) {
   const { results } = await env.DB.prepare(`SELECT u.id, u.email, u.role, u.created_at, u.disabled, u.pk_required, (SELECT COUNT(*) FROM passkeys k WHERE k.user_id = u.id) AS pkn,
       (SELECT data FROM records r WHERE r.user_id = u.id AND r.kind = 'm' AND r.id = 'userName' AND r.deleted = 0) AS nm,
-      (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS seen
-    FROM users u ORDER BY u.created_at`).all();
-  return json(req, env, 200, { mail: mailOn(env), users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null, disabled: !!r.disabled, passkeys: r.pkn || 0 })) });
+      (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS seen, ${SUIVI}
+    FROM users u LEFT JOIN training_progress t ON t.user_id = u.id ORDER BY u.created_at`).all();
+  return json(req, env, 200, { mail: mailOn(env), formation: await allume(env), users: results.map(r => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, name: nameOf(r.nm), lastSeen: r.seen || null, disabled: !!r.disabled, passkeys: r.pkn || 0, f: suivi(r) })) });
 }
 async function adminCreate(req, env) {
   const b = await readBody(req);
@@ -363,8 +367,10 @@ async function adminCreate(req, env) {
   if (!checkPasswordRules(password)) return err(req, env, 400, 'password', 'Le mot de passe doit faire au moins 8 caractères.');
   if (await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return err(req, env, 409, 'exists', 'Ce compte existe déjà.');
   const id = crypto.randomUUID(), { salt, hash } = await hashPassword(password), now = Date.now();
-  const stmts = [env.DB.prepare(`INSERT INTO users (id, email, pass_hash, salt, iterations, role, seq, created_at) VALUES (?, ?, ?, ?, ?, 'member', ?, ?)`)
-    .bind(id, email, hash, salt, PBKDF2_ITER, name ? 1 : 0, new Date().toISOString())];
+  // v35 : quand la formation est en service, un nouveau commercial commence par elle ; son accès s'ouvre seul après le petit test.
+  const f = (await allume(env)) ? 1 : 0;
+  const stmts = [env.DB.prepare(`INSERT INTO users (id, email, pass_hash, salt, iterations, role, seq, created_at, access, must_train, must_test) VALUES (?, ?, ?, ?, ?, 'member', ?, ?, ?, ?, ?)`)
+    .bind(id, email, hash, salt, PBKDF2_ITER, name ? 1 : 0, new Date().toISOString(), f ? 'formation' : 'ouvert', f, f)];
   if (name) stmts.push(env.DB.prepare(`INSERT INTO records (user_id, kind, id, data, u, deleted, seq) VALUES (?, 'm', 'userName', ?, ?, 0, 1)`).bind(id, JSON.stringify({ value: name }), now));
   try { await env.DB.batch(stmts); } catch (e) { return err(req, env, 409, 'exists', 'Ce compte existe déjà.'); }
   let invited = false;
@@ -421,7 +427,7 @@ async function adminLogout(req, env) {
 async function adminRemove(req, env, me) {
   const b = await readBody(req), u = await memberOf(env, b.id);
   if (!u || u.id === me.id) return err(req, env, 404, 'not_found', 'Compte introuvable.');
-  await env.DB.batch(['records', 'codes', 'sessions', 'devices', 'passkeys', 'push_subs', 'notif_log', 'team_events'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(u.id))
+  await env.DB.batch(['records', 'codes', 'sessions', 'devices', 'passkeys', 'push_subs', 'notif_log', 'team_events', 'training_progress', 'training_attempts', 'admin_log'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(u.id))
     .concat([env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(u.email), env.DB.prepare('DELETE FROM users WHERE id = ?').bind(u.id)]));
   seenDev.clear();
   return json(req, env, 200, { ok: true });
@@ -478,7 +484,7 @@ async function status(req, env, user) {
   // v34 : ces deux nombres ne servent qu'à l'administrateur (réunir un appareil et le compte) ; inutile de parcourir l'historique d'un commercial à chaque ouverture.
   const r = user.role === 'admin' ? await env.DB.prepare("SELECT SUM(kind = 'p' AND deleted = 0) AS prospects, SUM(kind = 'c' AND deleted = 0) AS calls FROM records WHERE user_id = ?").bind(user.id).first() : {};
   const pk = await env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user.id).first('n');
-  return json(req, env, 200, { user: pub(user), prospects: r.prospects || 0, calls: r.calls || 0, mail: mailOn(env), traffic: !!env.TOMTOM_API_KEY, passkeys: pk || 0 });
+  return json(req, env, 200, { user: await moi(env, user), prospects: r.prospects || 0, calls: r.calls || 0, mail: mailOn(env), traffic: !!env.TOMTOM_API_KEY, passkeys: pk || 0 });
 }
 
 /* ---------- Clés d'accès (empreinte / visage, WebAuthn) et connexion du PC par QR code ---------- */
@@ -575,7 +581,7 @@ async function pkLoginFinish(req, env) {
   if (u.disabled) return err(req, env, 403, 'disabled', ERRMSG.disabled);
   await env.DB.prepare('UPDATE passkeys SET counter = ?, last_used = ? WHERE id = ?').bind(counter, Date.now(), pk.id).run();
   const s = await newSession(env, u.id, b.device, b.devId);
-  return json(req, env, 200, { user: pub(u), ...s });
+  return json(req, env, 200, { user: await moi(env, u), ...s });
 }
 async function pkList(req, env, user) {
   // La clé publique n'est pas un secret : l'appareil s'en sert pour vérifier son déverrouillage par empreinte, même hors ligne.
@@ -702,7 +708,7 @@ async function qrPoll(req, env) {
   const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(row.user_id).first();
   if (!u || u.disabled) return err(req, env, 403, 'disabled', ERRMSG.disabled);
   const s = await newSession(env, u.id, b.device || row.device, b.devId);
-  return json(req, env, 200, { status: 'approved', user: pub(u), ...s });
+  return json(req, env, 200, { status: 'approved', user: await moi(env, u), ...s });
 }
 async function qrInfo(req, env, url) {
   const id = url.searchParams.get('id') || '';
@@ -742,7 +748,9 @@ async function traffic(req, env, ctx, m) {
   if (!tk) return err(req, env, 401, 'unauthorized', 'Session expirée. Reconnecte-toi.');
   const th = await sha256(tk[1]);
   if (!(sessOk.get(th) > Date.now())) {
-    if (!(await auth(req, env))) return err(req, env, 401, 'unauthorized', 'Session expirée. Reconnecte-toi.');
+    const u = await auth(req, env);
+    if (!u) return err(req, env, 401, 'unauthorized', 'Session expirée. Reconnecte-toi.');
+    if (await acces(env, u) !== 'ouvert') return err(req, env, 403, 'training', ERRMSG.training);
     if (sessOk.size > 500) sessOk.clear();
     sessOk.set(th, Date.now() + 300e3);
   }
@@ -1022,6 +1030,9 @@ async function pushTick(env, nowMs = Date.now()) {
   return { users: byUser.size, sent };
 }
 
+// Ce que la formation et l'envoi de fiches empruntent au serveur (rien n'est refait à côté).
+const AIDE = { json, err, cors, readBody, nameOf, memberOf, mailOn, sendMail, appUrl, notifPrefs, pushTo, plusTard: (ctx, x) => { const y = Promise.resolve(x).catch(e => console.error('formation', e.message)); if (ctx && ctx.waitUntil) ctx.waitUntil(y); } };
+
 export default {
   async scheduled(ev, env, ctx) { ctx.waitUntil(pushTick(env).catch(e => console.error('tick', e.message))); },
   async fetch(req, env, ctx) {
@@ -1062,6 +1073,9 @@ export default {
       if (post && p === '/api/push/unsub') return await pushUnsub(req, env, user);
       if (p === '/api/push/prefs') return await pushPrefs(req, env, user);
       if (p === '/api/qr/info' && req.method === 'GET') return await qrInfo(req, env, url);
+      if (p === '/api/training' || p.startsWith('/api/training/')) return await formation(req, env, ctx, url, user, AIDE);
+      // v35 : le verrou. Sans accès ouvert, aucune fiche ne part ni n'arrive, même en contournant l'écran. Un appel noté reste sur le téléphone et part à l'ouverture.
+      if ((p === '/api/sync' || p.startsWith('/api/media/')) && await acces(env, user) !== 'ouvert') return err(req, env, 403, 'training', ERRMSG.training);
       if (p === '/api/media/site' && req.method === 'GET') return await mediaSite(req, env, url);
       if (p === '/api/media/img' && req.method === 'GET') return await mediaImg(req, env, url);
       if (post && p === '/api/qr/decide') return await qrDecide(req, env, user);
@@ -1077,6 +1091,9 @@ export default {
         if (post && p === '/api/admin/users/delete') return await adminRemove(req, env, user);
         if (p === '/api/admin/users/data' && req.method === 'GET') return await adminData(req, env, url);
         if (p === '/api/admin/scoring' && req.method === 'GET') return await adminScoring(req, env, url);
+        if (p === '/api/admin/training') return await adminFormation(req, env, url, user, AIDE);
+        if (post && p === '/api/admin/prospects/send') return await envoyer(req, env, user, AIDE);
+        if (post && p === '/api/admin/prospects/undo') return await retirer(req, env, user, AIDE);
         return err(req, env, 404, 'not_found', 'Introuvable.');
       }
       if (post && p === '/api/sync') return await sync(req, env, user);
@@ -1125,6 +1142,9 @@ export default {
           env.DB.prepare('DELETE FROM push_subs WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM notif_log WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM team_events WHERE user_id = ?').bind(user.id),
+          env.DB.prepare('DELETE FROM training_progress WHERE user_id = ?').bind(user.id),
+          env.DB.prepare('DELETE FROM training_attempts WHERE user_id = ?').bind(user.id),
+          env.DB.prepare('DELETE FROM admin_log WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(user.email),
           env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id)
         ]);
@@ -1153,6 +1173,7 @@ const ERRMSG = {
   qr_expired: 'Ce QR code a expiré. Affiche-en un nouveau.',
   qr_refused: 'Connexion refusée sur le téléphone.',
   disabled: 'Ce compte est désactivé. Contacte ton administrateur.',
+  training: 'Termine ta formation pour ouvrir Pulse Work.',
   wait: 'Un code vient d\u2019être envoyé. Attends une minute avant d\u2019en redemander un.',
   too_many_codes: 'Trop de codes demandés. Réessaie dans une heure.',
   code_expired: 'Ce code a expiré. Demande un nouveau code.',

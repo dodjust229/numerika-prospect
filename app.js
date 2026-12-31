@@ -122,6 +122,7 @@ async function loadAll() {
   S.userName = typeof m.userName === 'string' ? m.userName : '';
   S.domainsGone = Array.isArray(m.domainsGone) ? m.domainsGone : [];
   S.domains = S.domains.filter(d => !S.domainsGone.includes(d) || S.prospects.some(p => p.domain === d));
+  for (const p of S.prospects) if (p.domain && !S.domains.includes(p.domain)) S.domains.push(p.domain); // v35 : niche d'une fiche envoyée par l'administrateur
   S.ph = Object.fromEntries(Object.entries(m).filter(([k, v]) => k.startsWith('ph:') && v && v.d).map(([k, v]) => [k, v]));
 }
 const saveMeta = (key, value) => put('meta', { key, value });
@@ -222,6 +223,8 @@ const stamp = () => localISO(new Date()).replace('T', '_').replace(':', 'h');
 // Aucune fiche n'est visible tant que personne n'est connecté sur cet appareil. Les données du téléphone restent
 // intactes derrière l'écran de connexion ; une fois connecté, la session reste ouverte même sans internet.
 const isLocked = () => !!(window.NPSync && NPSync.enabled && !NPSync.signedIn);
+// v35 : un commercial dont l'accès n'est pas ouvert voit la formation, et rien d'autre.
+const enFormation = () => !!(window.NPFormation && window.NPSync && NPSync.signedIn && NPSync.access !== 'ouvert');
 const MOTIV = [
   "Chaque appel est une nouvelle opportunité. Aujourd'hui, faisons avancer les choses.",
   'Le client de demain attend peut-être ton appel de ce matin.',
@@ -386,6 +389,7 @@ let afterEnter = null;
 // Premier démarrage après connexion (compte neuf ou nouvel appareil) : l'ouverture se joue aussi, puis l'accueil.
 function firstOpening() {
   if (isLocked() || document.getElementById('boot')) return;
+  if (enFormation()) { entered = true; render(); return; }
   const el = document.createElement('div'); el.id = 'boot'; el.className = 'boot';
   document.body.appendChild(el);
   entered = false; S.tab = 'home'; history.replaceState({ tab: 'home' }, '', '#home');
@@ -422,7 +426,7 @@ const callOut = () => { try { const c = JSON.parse(lsGet('np-call') || 'null'); 
 const typing = () => [...document.querySelectorAll('textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=search]):not(#whoQ)')].some(i => i.offsetParent && i.value !== i.defaultValue);
 // L'app est restée ouverte derrière : au retour, le salut passe par-dessus et l'écran en dessous ne bouge pas.
 function salutBack() {
-  if (!entered || isLocked() || document.getElementById('boot') || callOut() || typing()) return;
+  if (!entered || isLocked() || enFormation() || document.getElementById('boot') || callOut() || typing()) return;
   const kind = salutDue(); if (!kind) return;
   const el = document.createElement('div'); el.id = 'boot'; el.className = 'boot now';
   document.body.appendChild(el); document.body.classList.add('pre-entry');
@@ -435,7 +439,7 @@ window.addEventListener('pagehide', () => { if (!document.hidden) markActive(); 
 // Un rappel revient dans la file à son heure, même si l'écran reste ouvert.
 let dueSeen = -1;
 setInterval(() => {
-  if (document.hidden || isLocked() || !entered) return;
+  if (document.hidden || isLocked() || enFormation() || !entered) return;
   if (!document.getElementById('boot')) markActive();
   const now = new Date(), n = S.prospects.filter(p => p.nextAt && p.nextType !== 'rdv' && !CLOSED.includes(p.status) && new Date(p.nextAt) < now).length;
   if (dueSeen >= 0 && n !== dueSeen && ['today', 'home'].includes(S.tab) && $('#sheet').classList.contains('hidden')) { const y = window.scrollY; render(); window.scrollTo(0, y); }
@@ -445,7 +449,8 @@ setInterval(() => {
 /* ---------- Rendu principal ---------- */
 function render() {
   if (LP && LP.el) { LP.redo = true; return; } // un appui long est en cours : on redessine juste après
-  if (isLocked()) { wasLocked = true; return renderGate(); }
+  if (isLocked()) { wasLocked = true; if (window.NPFormation) NPFormation.ferme(); return renderGate(); }
+  if (entered && enFormation()) { wasLocked = false; document.body.classList.remove('locked', 'pre-entry'); $('#view').innerHTML = ''; return NPFormation.ouvre(); }
   if (!entered) { document.body.classList.add('pre-entry'); $('#view').innerHTML = ''; return; } // rien n'est construit avant la fin du salut
   document.body.classList.remove('locked');
   if (wasLocked) { wasLocked = false; S.tab = 'home'; history.replaceState({ tab: 'home' }, '', '#home'); }
@@ -2368,7 +2373,7 @@ function openTeamPass(id, email) {
     if (pc && byId(pc.id) && Date.now() - pc.t > 3000 && Date.now() - pc.t < 2 * 36e5) openLog(pc.id, pc.ch || 'sortant', pc.phone, true);
     else if (last.open && byId(last.open)) openProspect(last.open);
   };
-  if (isLocked()) { entered = true; wasLocked = true; document.body.classList.remove('pre-entry'); render(); fadeBoot(boot); } // pas connecté : l'écran de connexion est l'entrée
+  if (isLocked() || enFormation()) { entered = true; wasLocked = isLocked(); document.body.classList.remove('pre-entry'); render(); fadeBoot(boot); } // pas connecté : l'écran de connexion est l'entrée
   else if (callBack || qrHash || !due) { if (boot) boot.remove(); enterApp(null, true); } // retour d'appel, QR ou sortie courte : tout de suite son écran
   else if (window.NPSync && NPSync.protectDue()) { render(); NPSync.protect(() => salut(boot, 'jour', () => enterApp('home'))); afterEnter = null; } // premier démarrage d'un commercial : il protège d'abord son espace
   else if (due === 'retour' || TABS.includes(hash)) { render(); salut(boot, due, () => enterApp()); } // dans la même journée : l'écran qu'il a quitté ; une notification ou un raccourci : l'écran demandé

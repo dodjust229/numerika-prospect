@@ -41,6 +41,7 @@
     let j = {}; try { j = await res.json(); } catch (e) {}
     if (!res.ok) {
       if (res.status === 401 && j.error === 'unauthorized') { saveSession(null); st.me = null; }
+      if (res.status === 403 && j.error === 'training' && access() === 'ouvert') { setAccess('formation'); loadMe(); } // accès fermé par le serveur : l'écran suit
       throw Object.assign(new Error(j.message || 'Erreur ' + res.status), { code: j.error || res.status, status: res.status });
     }
     return j;
@@ -48,6 +49,21 @@
   // Identifiant aléatoire de cet appareil (aucune donnée personnelle) : évite le code e-mail sur un appareil déjà connu.
   const devId = () => { try { let d = localStorage.getItem('np-dev'); if (!d || !/^[A-Za-z0-9_-]{16,64}$/.test(d)) { const b = crypto.getRandomValues(new Uint8Array(18)); d = btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); localStorage.setItem('np-dev', d); } return d; } catch (e) { return undefined; } };
   const device = () => (navigator.userAgentData && navigator.userAgentData.platform) || (/Android/.test(navigator.userAgent) ? 'Android' : /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : 'Ordinateur');
+
+  /* ---------- Accès (v35) : ouvert, formation ou bloque. Décidé par le serveur, gardé ici pour l'ouverture hors connexion ---------- */
+  function access() { const u = st.session && st.session.user; return u && u.role !== 'admin' ? u.access || 'ouvert' : 'ouvert'; }
+  function setAccess(a) { if (!a || !st.session || access() === a) return; saveSession(Object.assign({}, st.session, { user: Object.assign({}, st.session.user, { access: a }) })); if (typeof render === 'function') render(); }
+  // Vidéo ou voix de la formation, avec l'avancement du téléchargement.
+  async function fichier(f, suivi) {
+    let res; try { res = await fetch(api() + '/api/training/fichier/' + encodeURIComponent(f), { headers: { Authorization: 'Bearer ' + st.session.token } }); }
+    catch (e) { throw Object.assign(new Error('net'), { code: 'net' }); }
+    if (!res.ok) throw Object.assign(new Error('Fichier indisponible'), { status: res.status });
+    const v = (NPFormation.poids || {})[f] || +res.headers.get('Content-Length') || 0, type = res.headers.get('Content-Type') || '', bouts = []; let n = 0;
+    if (!res.body || !res.body.getReader) return res.blob();
+    try { const l = res.body.getReader(); for (;;) { const { done, value } = await l.read(); if (done) break; bouts.push(value); n += value.length; if (v && suivi) suivi(Math.min(1, n / v)); } }
+    catch (e) { throw Object.assign(new Error('net'), { code: 'net' }); }
+    return new Blob(bouts, { type });
+  }
 
   /* ---------- IndexedDB (magasins de l'app) ---------- */
   function idb(stores, mode, fn) {
@@ -76,6 +92,7 @@
   /* ---------- Synchronisation ---------- */
   async function syncNow(manual) {
     if (st.busy || !st.session || !api()) return;
+    if (access() !== 'ouvert') { if (!manual) loadMe(); return; } // formation en cours : rien ne part ni n'arrive ; ce qui est noté attend sur le téléphone
     if (!navigator.onLine) { st.lastErr = 'Hors connexion : envoi dès le retour d\'internet'; refreshUi(); return; }
     const linked = await metaGet('syncUser');
     if (linked !== st.session.user.id) { if (manual || !st.needsChoice) { st.linking = true; try { await firstLink(); } finally { st.linking = false; } } return; }
@@ -753,7 +770,7 @@
   }
   async function loadMe() {
     if (!st.session) return null;
-    try { const r = await call('/api/me', null, 'GET'); st.me = r; st.mailOn = !!r.mail; st.traffic = !!r.traffic; return r; } catch (e) { return st.me; }
+    try { const r = await call('/api/me', null, 'GET'); if (r.user) setAccess(r.user.access); st.me = r; st.mailOn = !!r.mail; st.traffic = !!r.traffic; return r; } catch (e) { return st.me; }
   }
 
   /* ---------- Affichage ---------- */
@@ -878,6 +895,11 @@
     get locked() { return locked; },
     protect, protectDue,
     onUnlock(f) { if (!locked) f(); else unlockCbs.push(f); },
+    get access() { return access(); }, setAccess, loadMe,
+    training: {
+      etat: () => call('/api/training', null, 'GET'), quiz: (id, pick) => call('/api/training/quiz', { id, pick }), start: () => call('/api/training/test/start', {}),
+      answer: b => call('/api/training/test/answer', b), finish: id => call('/api/training/test/finish', { id }), recommencer: () => call('/api/training/recommencer', {}), fichier
+    },
     get isAdmin() { return !!(st.session && st.session.user && st.session.user.role === 'admin'); },
     admin: {
       users: () => call('/api/admin/users', null, 'GET'),
@@ -889,6 +911,8 @@
       data: id => call('/api/admin/users/data?id=' + encodeURIComponent(id), null, 'GET'),
       remove: id => call('/api/admin/users/delete', { id }),
       reset: (id, password) => call('/api/admin/users/password', { id, password }),
+      training: b => call('/api/admin/training', b), essais: id => call('/api/admin/training?id=' + encodeURIComponent(id), null, 'GET'),
+      envoi: b => call('/api/admin/prospects/send', b), retirer: (id, lot) => call('/api/admin/prospects/undo', { id, lot }),
       scoring: (from, to) => call('/api/admin/scoring?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(to), null, 'GET')
     },
     get enabled() { return !!api(); },
