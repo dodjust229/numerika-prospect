@@ -796,7 +796,7 @@
         ${row('lock', 'Changer le mot de passe', '', 'changepass')}
         ${row('logout', 'Me déconnecter de tous les appareils', '', 'logoutall')}
         ${row('download', 'Télécharger toutes mes données', '', 'backup')}
-        ${row('trash', 'Supprimer mon compte', '', 'delaccount', 'danger')}
+        ${st.session.user.role === 'admin' ? row('trash', 'Supprimer mon compte', '', 'delaccount', 'danger') : ''}
       </div>`;
   }
   function bindSettings() {

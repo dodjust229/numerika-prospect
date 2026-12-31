@@ -336,3 +336,13 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Aucune donnée ni aucun calcul du serveur modifié.
 - Tests (API et base locales, données inventées, navigateur 390×844) : commercial avec et sans vente, administrateur, français et anglais, vente enregistrée. Administrateur : mêmes chiffres avant et après.
 - Pas vu : vrai téléphone.
+
+## v34 (31 déc. 2026, cache v41) — étape 1 du plan : notifications fiables, serveur allégé
+
+- Nouvelles d'équipe (RDV, qualifié, client, paiement) : notées par le serveur quand il les REÇOIT (table `team_events`), plus à l'heure du téléphone. Un appel gardé hors connexion prévient donc quand même, et une nouvelle reçue la nuit part à 7 h. Attente maximale 24 h ; un appel vieux de plus de 7 jours (sauvegarde restaurée) ne prévient pas. Envoi raté : nouvel essai au passage suivant.
+- Texte : nom et date sur la première ligne, lieu et numéro du client sur la deuxième. Le rappel « RDV dans 1 h » lit enfin le lieu (`rdvPlace`) et donne le numéro.
+- Tâche de toutes les 5 min : ne lit plus que les échéances, les appels du jour et le journal, grâce aux index de `worker/migrations-007.sql`. Journée simulée à 4 commerciaux et 100 appels : 0,11 M de lignes lues par jour, quel que soit l'historique (avant : 1,4 M après 1 semaine, 4,9 M après 4, 9,6 M après 8 ; limite gratuite 5 M).
+- Scoring d'équipe compté par la base, seulement sur la période ; fiches d'un commercial transmises sans être relues ; /api/me ne parcourt plus l'historique d'un commercial. Mêmes chiffres qu'avant, comparés sur deux jeux de données tirés au hasard.
+- Suppression : un commercial ne peut plus supprimer son compte (403) ni voir « Tout effacer ». L'administrateur garde ce droit.
+- Ordre de publication : d'abord la base (`migrations-007.sql`, ajouts seulement), ensuite le serveur, enfin l'app. Retour : remettre le serveur précédent ; la base peut rester telle quelle.
+- Tests en local (workerd et D1, données inventées) : règles et notifications 35/35, ancien contre nouveau 16/16, app 9/9. Pas vu : vrai téléphone.

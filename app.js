@@ -977,9 +977,9 @@ function viewData() {
     <div class="card"><div class="chips" style="flex-wrap:wrap">${S.domains.map(d => `<button type="button" class="chip sm" data-lp="dom" data-id="${esc(d)}">${esc(d)} · ${S.prospects.filter(p => p.domain === d).length}</button>`).join('')}</div>
       <button class="btn block" style="margin-top:10px" data-act="adddom">Ajouter un domaine</button></div>
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
-    <h2>Zone sensible</h2>
-    <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v31 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    ${canWipe() ? `<h2>Zone sensible</h2>
+    <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>` : ''}
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v34 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -1969,7 +1969,10 @@ function exportCallsCsv() {
   }
   download(`journal-appels-${stamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
 }
+// v34 : « Tout effacer » supprime aussi le compte en ligne ; un commercial connecté ne le voit plus.
+const canWipe = () => isAdmin() || !(window.NPSync && NPSync.signedIn);
 async function wipeAll() {
+  if (!canWipe()) return;
   const all = window.NPSync && NPSync.signedIn;
   if (!await NPPrefs.ask(all ? 'Effacer TOUS les prospects et tous les appels, sur ce téléphone ET sur ton compte (donc sur tous tes appareils) ?' : 'Effacer TOUS les prospects et tous les appels de ce téléphone ?')) return;
   if (!await NPPrefs.ask('Dernière confirmation : as-tu fait une sauvegarde ? Cette action est définitive.')) return;

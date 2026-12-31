@@ -1112,6 +1112,8 @@ export default {
         return json(req, env, 200, { ok: true });
       }
       if (post && p === '/api/account/delete') {
+        // v34 : un commercial ne supprime plus son compte (ses appels, RDV et ventes disparaissaient chez l'administrateur, qui garde ce droit dans Équipe).
+        if (user.role !== 'admin') return err(req, env, 403, 'forbidden', "Seul l'administrateur peut supprimer un compte.");
         const b = await readBody(req);
         if (!safeEqual(await pbkdf2(String(b.password || ''), user.salt, user.iterations), user.pass_hash)) return err(req, env, 401, 'bad_current', 'Mot de passe incorrect.');
         await env.DB.batch([
