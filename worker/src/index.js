@@ -43,9 +43,8 @@ function cors(req, env) {
   });
   return h;
 }
-const json = (req, env, status, body) => new Response(JSON.stringify(body), {
-  status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors(req, env) }
-});
+const jsonHeaders = (req, env) => ({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors(req, env) });
+const json = (req, env, status, body) => new Response(JSON.stringify(body), { status, headers: jsonHeaders(req, env) });
 const err = (req, env, status, code, message) => json(req, env, status, { error: code, message });
 
 async function readBody(req) {
@@ -311,7 +310,10 @@ async function sync(req, env, user) {
   if (changes.length > MAX_ROWS) return err(req, env, 413, 'too_many', 'Trop de changements en une fois.');
   let applied = 0;
   if (changes.length) {
-    const stmts = [];
+    const stmts = [], evs = [];
+    // v34 : RDV, qualifiés et clients d'un commercial notés à leur RÉCEPTION (un appel gardé hors connexion prévient quand même).
+    const evIns = env.DB.prepare('INSERT OR IGNORE INTO team_events (user_id, call_id, recv) VALUES (?, ?, ?)');
+    const evFrom = new Date(Date.now() - TEAM_EV_DAYS * 864e5).toISOString().slice(0, 10); // une vieille sauvegarde restaurée ne prévient pas
     const bump = env.DB.prepare('UPDATE users SET seq = seq + 1 WHERE id = ?').bind(user.id);
     const ups = env.DB.prepare(`INSERT INTO records (user_id, kind, id, data, u, deleted, seq)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, (SELECT seq FROM users WHERE id = ?1))
@@ -325,10 +327,13 @@ async function sync(req, env, user) {
       const data = deleted || c.data == null ? null : JSON.stringify(c.data);
       if (data && data.length > MAX_ROW_BYTES) return err(req, env, 413, 'row_too_big', 'Une fiche est trop grosse.');
       stmts.push(bump, ups.bind(user.id, kind, id, data, Math.round(u), deleted));
+      if (kind === 'c' && data && user.role !== 'admin' && TEAM_OUT[c.data.outcome] && String(c.data.at || '') >= evFrom) evs.push(evIns.bind(user.id, id, Date.now()));
     }
     // Un lot D1 est une transaction : chaque ligne reçoit un numéro de version unique et croissant.
-    const res = await env.DB.batch(stmts);
-    for (let i = 1; i < res.length; i += 2) applied += res[i].meta.changes || 0;
+    // Les événements partent dans le même lot ; s'ils posent problème, les fiches et les appels passent sans eux.
+    let res;
+    try { res = await env.DB.batch(stmts.concat(evs)); } catch (e) { if (!evs.length) throw e; console.error('team_events', e.message); res = await env.DB.batch(stmts); }
+    for (let i = 1; i < stmts.length; i += 2) applied += res[i].meta.changes || 0;
   }
   const since = Math.max(0, Math.floor(Number(b.since) || 0));
   const { results } = await env.DB.prepare('SELECT kind, id, data, u, deleted, seq FROM records WHERE user_id = ? AND seq > ? ORDER BY seq LIMIT ?')
@@ -416,7 +421,7 @@ async function adminLogout(req, env) {
 async function adminRemove(req, env, me) {
   const b = await readBody(req), u = await memberOf(env, b.id);
   if (!u || u.id === me.id) return err(req, env, 404, 'not_found', 'Compte introuvable.');
-  await env.DB.batch(['records', 'codes', 'sessions', 'devices', 'passkeys', 'push_subs', 'notif_log'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(u.id))
+  await env.DB.batch(['records', 'codes', 'sessions', 'devices', 'passkeys', 'push_subs', 'notif_log', 'team_events'].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(u.id))
     .concat([env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(u.email), env.DB.prepare('DELETE FROM users WHERE id = ?').bind(u.id)]));
   seenDev.clear();
   return json(req, env, 200, { ok: true });
@@ -436,40 +441,42 @@ async function adminData(req, env, url) {
   const u = await memberOf(env, url.searchParams.get('id'));
   if (!u) return err(req, env, 404, 'not_found', 'Compte introuvable.');
   const { results } = await env.DB.prepare("SELECT kind, data FROM records WHERE user_id = ? AND deleted = 0 AND kind IN ('p', 'c')").bind(u.id).all();
-  const prospects = [], calls = [];
-  for (const r of results) { let d; try { d = JSON.parse(r.data); } catch (e) { continue; } if (d) (r.kind === 'p' ? prospects : calls).push(d); }
-  return json(req, env, 200, { prospects, calls });
+  // v34 : le JSON gardé en base est déjà valide ; le relire puis le réécrire coûtait trop de calcul sur un gros historique.
+  const raw = k => results.filter(r => r.kind === k && r.data && r.data !== 'null').map(r => r.data).join(',');
+  return new Response(`{"prospects":[${raw('p')}],"calls":[${raw('c')}]}`, { status: 200, headers: jsonHeaders(req, env) });
 }
 async function adminScoring(req, env, url) {
   const from = url.searchParams.get('from') || '', to = url.searchParams.get('to') || '';
   if (!DAY_RE.test(from) || !DAY_RE.test(to) || from > to) return err(req, env, 400, 'range', 'Période invalide.');
   const { results: users } = await env.DB.prepare(`SELECT u.id, u.email, u.role, (SELECT data FROM records r WHERE r.user_id = u.id AND r.kind = 'm' AND r.id = 'userName' AND r.deleted = 0) AS nm FROM users u ORDER BY u.created_at`).all();
-  const rows = [];
-  for (const u of users) {
-    const { results: recs } = await env.DB.prepare("SELECT kind, data FROM records WHERE user_id = ? AND deleted = 0 AND kind IN ('c', 'p')").bind(u.id).all();
-    const r = { id: u.id, email: u.email, role: u.role, name: nameOf(u.nm), calls: 0, treated: 0, reached: 0, qual: 0, rdvev: 0, rdv: 0, clients: 0, noanswer: 0, ca: 0, paid: 0 };
-    const sets = { treated: new Set(), reached: new Set(), qual: new Set(), rdvev: new Set(), rdv: new Set(), clients: new Set(), noanswer: new Set() };
-    for (const x of recs) {
-      let d; try { d = JSON.parse(x.data); } catch (e) { continue; } if (!d) continue;
-      if (x.kind === 'c') {
-        const day = String(d.at || '').slice(0, 10); if (day < from || day > to) continue;
-        const o = d.outcome === 'statut' ? ({ pasjoint: 'pasrepondu' }[d.status] || d.status) : d.outcome, pid = d.prospectId;
-        if (d.outcome !== 'note' && d.outcome !== 'statut') { r.calls++; sets.treated.add(pid); if (o !== 'pasrepondu' && o !== 'invalide') sets.reached.add(pid); }
-        if (o === 'qualifie') sets.qual.add(pid); if (o === 'rdvev') sets.rdvev.add(pid); if (o === 'rdv') sets.rdv.add(pid);
-        if (o === 'client' || o === 'paye') sets.clients.add(pid); if (o === 'pasrepondu') sets.noanswer.add(pid);
-      } else for (const sl of (Array.isArray(d.sales) ? d.sales : [])) {
-        const day = String(sl.at || '').slice(0, 10); if (day < from || day > to) continue;
+  if (!users.length) return json(req, env, 200, { from, to, rows: [] });
+  // v34 : la base compte elle-même, et seulement les appels de la période (avant : tout l'historique relu à chaque affichage).
+  const calls = env.DB.prepare(`SELECT COALESCE(SUM(k), 0) AS calls, COUNT(DISTINCT CASE WHEN k THEN pid END) AS treated,
+      COUNT(DISTINCT CASE WHEN k AND o NOT IN ('pasrepondu', 'invalide') THEN pid END) AS reached, COUNT(DISTINCT CASE WHEN o = 'qualifie' THEN pid END) AS qual,
+      COUNT(DISTINCT CASE WHEN o = 'rdvev' THEN pid END) AS rdvev, COUNT(DISTINCT CASE WHEN o = 'rdv' THEN pid END) AS rdv,
+      COUNT(DISTINCT CASE WHEN o IN ('client', 'paye') THEN pid END) AS clients, COUNT(DISTINCT CASE WHEN o = 'pasrepondu' THEN pid END) AS noanswer
+    FROM (SELECT COALESCE(json_extract(data, '$.prospectId'), '') AS pid, COALESCE(json_extract(data, '$.outcome'), '') NOT IN ('note', 'statut') AS k,
+        CASE WHEN json_extract(data, '$.outcome') <> 'statut' THEN json_extract(data, '$.outcome') WHEN json_extract(data, '$.status') = 'pasjoint' THEN 'pasrepondu' ELSE COALESCE(json_extract(data, '$.status'), '') END AS o
+      FROM records WHERE user_id = ?1 AND kind = 'c' AND deleted = 0 AND json_extract(data, '$.at') >= ?2 AND json_extract(data, '$.at') < ?3)`);
+  const sales = env.DB.prepare(`SELECT json_extract(data, '$.sales') AS s FROM records WHERE user_id = ? AND kind = 'p' AND deleted = 0 AND json_array_length(data, '$.sales') > 0`);
+  const res = await env.DB.batch(users.flatMap(u => [calls.bind(u.id, from, to + 'Z'), sales.bind(u.id)]));
+  const rows = users.map((u, i) => {
+    const r = { id: u.id, email: u.email, role: u.role, name: nameOf(u.nm), ...res[i * 2].results[0], ca: 0, paid: 0 };
+    for (const x of res[i * 2 + 1].results) {
+      let l; try { l = JSON.parse(x.s); } catch (e) { continue; }
+      for (const sl of (Array.isArray(l) ? l : [])) {
+        const day = String((sl && sl.at) || '').slice(0, 10); if (day < from || day > to) continue;
         r.ca += Math.max(0, Number(sl.amount) || 0); r.paid += Math.max(0, Math.min(Number(sl.paid) || 0, Number(sl.amount) || 0));
       }
     }
-    for (const k in sets) r[k] = sets[k].size;
-    rows.push(r);
-  }
+    return r;
+  });
   return json(req, env, 200, { from, to, rows });
 }
 
 async function status(req, env, user) {
-  const r = await env.DB.prepare("SELECT SUM(kind = 'p' AND deleted = 0) AS prospects, SUM(kind = 'c' AND deleted = 0) AS calls FROM records WHERE user_id = ?").bind(user.id).first();
+  // v34 : ces deux nombres ne servent qu'à l'administrateur (réunir un appareil et le compte) ; inutile de parcourir l'historique d'un commercial à chaque ouverture.
+  const r = user.role === 'admin' ? await env.DB.prepare("SELECT SUM(kind = 'p' AND deleted = 0) AS prospects, SUM(kind = 'c' AND deleted = 0) AS calls FROM records WHERE user_id = ?").bind(user.id).first() : {};
   const pk = await env.DB.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?').bind(user.id).first('n');
   return json(req, env, 200, { user: pub(user), prospects: r.prospects || 0, calls: r.calls || 0, mail: mailOn(env), traffic: !!env.TOMTOM_API_KEY, passkeys: pk || 0 });
 }
@@ -764,6 +771,9 @@ const PUSH_HOSTS = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com
 const NOTIF_KINDS = ['cb', 'rdv', 'tier', 'streak', 'morn', 'team'];
 const CLOSED_ST = ['client', 'paye', 'equipe', 'pasinteresse', 'invalide'];
 const GOAL_STEPS = [20, 50, 80, 100, 110];
+// v34 : ce que l'administrateur apprend de son équipe. Une nouvelle reçue du téléphone attend au plus 24 h (nuit comprise) avant d'être abandonnée.
+const TEAM_OUT = { rdv: 'RDV pris', qualifie: 'prospect qualifié', client: 'client signé', paye: 'paiement reçu' };
+const TEAM_EV_DAYS = 7, TEAM_WAIT_MS = 24 * 36e5, TEAM_MAX = 4;
 const catU8 = (...a) => { const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
 async function hmac(key, data) { const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); return new Uint8Array(await crypto.subtle.sign('HMAC', k, data)); }
 let vapidCache = null;
@@ -808,7 +818,7 @@ async function pushTo(env, sub, msg) {
   if (env.PUSH_DEV === '1') { (pushSink = pushSink || []).push({ user: sub.user_id, ...msg }); return true; }
   try {
     const body = await pushEncrypt(sub, JSON.stringify(msg));
-    const r = await fetch(sub.endpoint, { method: 'POST', headers: { Authorization: await vapidAuth(env, sub.endpoint), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '14400', Urgency: msg.urgent ? 'high' : 'normal' }, body });
+    const r = await fetch(sub.endpoint, { method: 'POST', headers: { Authorization: await vapidAuth(env, sub.endpoint), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: String(msg.ttl || 14400), Urgency: msg.urgent ? 'high' : 'normal' }, body });
     if (r.status === 404 || r.status === 410) { await env.DB.prepare('DELETE FROM push_subs WHERE id = ?').bind(sub.id).run(); return false; }
     if (!r.ok) { await env.DB.prepare('UPDATE push_subs SET fails = fails + 1 WHERE id = ?').bind(sub.id).run(); console.error('push', r.status); return false; }
     await env.DB.prepare('UPDATE push_subs SET last_ok = ?, fails = 0 WHERE id = ?').bind(Date.now(), sub.id).run();
@@ -844,6 +854,10 @@ const pick = (arr, seed) => arr[Math.abs(seed) % arr.length];
 const daySeed = d => Math.floor(Date.parse(d + 'T00:00:00Z') / 864e5);
 const hm = s => +s.slice(11, 13) * 60 + +s.slice(14, 16);
 const fmtH = s => { const h = +s.slice(11, 13), m = s.slice(14, 16); return m === '00' ? `${h} h` : `${h} h ${m}`; };
+const JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'], MOIS = ['janv.', 'févr.', 'mars', 'avril', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const fmtWhen = s => { const d = new Date(String(s).slice(0, 10) + 'T12:00:00Z'); return isNaN(d) ? '' : `${JOURS[d.getUTCDay()]} ${d.getUTCDate() === 1 ? '1er' : d.getUTCDate()} ${MOIS[d.getUTCMonth()]}${s.length > 10 ? ' à ' + fmtH(s) : ''}`; };
+const fmtTel = n => { n = String(n || ''); return n.startsWith('+') ? n : n.replace(/(\d{2})(?=\d)/g, '$1 '); }; // comme dans l'app : numéro du Bénin par paires
+const prevDay = (d, n = 1) => new Date(Date.parse(d + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10);
 const minusMin = (iso, min) => new Date(Date.parse(iso + ':00Z') - min * 6e4).toISOString().slice(0, 16);
 const MSG = {
   morn: [
@@ -865,31 +879,66 @@ const MSG = {
     g => [`Palier ${g} atteint`, g >= 100 ? 'Journée hors norme.' : 'Prochain palier en vue.']
   ]
 };
+/* v34 : chaque passage (toutes les 5 min) ne lit que ce qui le concerne, grâce aux index de migrations-007.sql.
+   Avant, il relisait tout l'historique de chaque abonné et celui de toute l'équipe. */
+const IS_CALL = "COALESCE(json_extract(data, '$.outcome'), '') NOT IN ('note', 'statut')";
+const AT = "json_extract(data, '$.at')";
+// Jours d'affilée où l'objectif est atteint, avant aujourd'hui (60 au plus). S'arrête dès que la réponse est connue.
+async function streakOf(env, uid, day, goalFor) {
+  let s = 0;
+  for (const [a, b] of [[1, 1], [2, 8], [9, 60]]) {
+    const { results } = await env.DB.prepare(`SELECT substr(${AT}, 1, 10) AS d, COUNT(*) AS n FROM records WHERE user_id = ?1 AND kind = 'c' AND deleted = 0 AND ${AT} >= ?2 AND ${AT} < ?3 AND ${IS_CALL} GROUP BY 1`)
+      .bind(uid, prevDay(day, b), prevDay(day, a - 1)).all();
+    const per = Object.fromEntries(results.map(r => [r.d, r.n]));
+    for (let i = a; i <= b; i++) { const d = prevDay(day, i); if ((per[d] || 0) < goalFor(d)) return s; s++; }
+  }
+  return s;
+}
+// Heure du premier appel de chaque jour, sur les 28 derniers jours : { jour: minutes }.
+async function firstCalls(env, uid, day) {
+  const days = Array.from({ length: 28 }, (_, i) => prevDay(day, i + 1));
+  const { results } = await env.DB.prepare(`SELECT j.value AS d, (SELECT ${AT} FROM records WHERE user_id = ?1 AND kind = 'c' AND deleted = 0 AND ${AT} >= j.value AND ${AT} < j.value || 'Z' AND ${IS_CALL} ORDER BY ${AT} LIMIT 1) AS at FROM json_each(?2) j`)
+    .bind(uid, JSON.stringify(days)).all();
+  return Object.fromEntries(results.filter(r => r.at).map(r => [r.d, hm(r.at)]));
+}
+// Une fois par jour (2 h UTC) : ménage des journaux.
+async function pushClean(env, nowMs) {
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM notif_log WHERE at < ?').bind(nowMs - 21 * 864e5),
+    env.DB.prepare('DELETE FROM team_events WHERE recv < ?').bind(nowMs - 30 * 864e5)]);
+}
 async function pushTick(env, nowMs = Date.now()) {
+  const d0 = new Date(nowMs); if (d0.getUTCHours() === 2 && d0.getUTCMinutes() < 5) await pushClean(env, nowMs);
   const { results: subs } = await env.DB.prepare('SELECT * FROM push_subs WHERE fails < 20').all();
   if (!subs.length) return { users: 0, sent: 0 };
   const byUser = new Map(); for (const s of subs) { if (!byUser.has(s.user_id)) byUser.set(s.user_id, []); byUser.get(s.user_id).push(s); }
-  let sent = 0;
   const { results: users } = await env.DB.prepare(`SELECT u.id, u.role, u.notif, u.disabled, (SELECT MAX(last_seen) FROM sessions s WHERE s.user_id = u.id) AS seen FROM users u`).all();
   const uById = new Map(users.map(u => [u.id, u]));
+  const awake = [];
   for (const [uid, list] of byUser) {
     const u = uById.get(uid); if (!u || u.disabled) continue;
-    const prefs = notifPrefs(u), tz = list[0].tz;
-    const now = new Date(nowMs + tz * 6e4).toISOString().slice(0, 16), day = now.slice(0, 10), min = hm(now);
+    const now = new Date(nowMs + list[0].tz * 6e4).toISOString().slice(0, 16), min = hm(now);
     if (min < 7 * 60 || min >= 21 * 60 + 30) continue; // la nuit : rien
-    const { results: recs } = await env.DB.prepare("SELECT kind, id, data FROM records WHERE user_id = ? AND deleted = 0 AND (kind IN ('p','m') OR (kind = 'c' AND u > ?))").bind(uid, nowMs - 62 * 864e5).all();
-    const P = [], C = [], M = {};
-    for (const r of recs) { let d; try { d = JSON.parse(r.data); } catch (e) { continue; } if (!d) continue; if (r.kind === 'p') P.push(d); else if (r.kind === 'c') C.push(d); else M[r.id] = d.value; }
+    awake.push({ uid, u, list, now, day: now.slice(0, 10), min });
+  }
+  if (!awake.length) return { users: byUser.size, sent: 0 };
+  // Tout ce que la plupart des passages demandent, en un seul lot : réglages, fiches à échéance, appels du jour, notifications déjà traitées.
+  const qMeta = env.DB.prepare("SELECT id, data FROM records WHERE user_id = ? AND kind = 'm' AND id IN ('userName', 'dailyGoal', 'goalHist') AND deleted = 0");
+  const qDue = env.DB.prepare("SELECT data FROM records WHERE user_id = ?1 AND kind = 'p' AND deleted = 0 AND json_extract(data, '$.nextAt') >= ?2 AND json_extract(data, '$.nextAt') < ?3");
+  const qToday = env.DB.prepare(`SELECT COUNT(*) AS n FROM records WHERE user_id = ?1 AND kind = 'c' AND deleted = 0 AND ${AT} >= ?2 AND ${AT} < ?3 AND ${IS_CALL}`);
+  const qLog = env.DB.prepare('SELECT k, day, capped FROM notif_log WHERE user_id = ?1 AND day IN (?2, ?3)');
+  const got = await env.DB.batch(awake.flatMap(a => [qMeta.bind(a.uid), qDue.bind(a.uid, minusMin(a.now, 24 * 60), a.day + 'Z'), qToday.bind(a.uid, a.day, a.day + 'Z'), qLog.bind(a.uid, a.day, prevDay(a.day))]));
+  let sent = 0;
+  for (const [i, { uid, u, list, now, day, min }] of awake.entries()) {
+    const [rMeta, rDue, rToday, rLog] = got.slice(i * 4, i * 4 + 4).map(r => r.results);
+    const prefs = notifPrefs(u), P = [], M = {};
+    for (const r of rMeta) { try { const d = JSON.parse(r.data); if (d) M[r.id] = d.value; } catch (e) {} }
+    for (const r of rDue) { try { const d = JSON.parse(r.data); if (d) P.push(d); } catch (e) {} }
     const name = typeof M.userName === 'string' ? M.userName.split(' ')[0] : '';
     const snap = n => GOAL_STEPS.reduce((b, g) => Math.abs(g - n) < Math.abs(b - n) ? g : b, 20);
     const goalFor = d => snap(+((M.goalHist || {})[d] || M.dailyGoal || 20));
-    const perDay = {}; for (const c of C) if (c && c.at && c.outcome !== 'note' && c.outcome !== 'statut') { const k = c.at.slice(0, 10); perDay[k] = (perDay[k] || 0) + 1; }
-    const prevDay = (d, n = 1) => new Date(Date.parse(d + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10);
-    let streak = 0; for (let d = prevDay(day), i = 0; i < 60 && (perDay[d] || 0) >= goalFor(d); i++, d = prevDay(d)) streak++;
-    const today = perDay[day] || 0, goal = goalFor(day);
-    const { results: logRows } = await env.DB.prepare('SELECT k, capped FROM notif_log WHERE user_id = ? AND day = ?').bind(uid, day).all();
-    const done = new Set(logRows.map(r => r.k)); let capUsed = logRows.filter(r => r.capped).length;
-    const isDone = async k => done.has(k) || !!(await env.DB.prepare('SELECT 1 FROM notif_log WHERE user_id = ? AND k = ?').bind(uid, k).first());
+    const today = rToday[0].n, goal = goalFor(day);
+    const done = new Set(rLog.map(r => r.k)); let capUsed = rLog.filter(r => r.capped && r.day === day).length;
     const log = (k, capped) => { done.add(k); return env.DB.prepare('INSERT OR IGNORE INTO notif_log (user_id, k, day, capped, at) VALUES (?, ?, ?, ?, ?)').bind(uid, k, day, capped ? 1 : 0, nowMs); };
     const send = async msg => { let okAny = false; for (const s of list) if (await pushTo(env, s, msg)) okAny = true; if (okAny) sent++; return okAny; };
     const inApp = u.seen && nowMs - u.seen < 3 * 6e4;
@@ -897,7 +946,7 @@ async function pushTick(env, nowMs = Date.now()) {
     // 1. Rappels de fiches arrivés à l'heure (regroupés s'il y en a plusieurs)
     if (prefs.cb) {
       const due = [];
-      for (const p of P) if (p.nextAt && p.nextType !== 'rdv' && !CLOSED_ST.includes(p.status) && p.nextAt <= now && p.nextAt >= minusMin(now, 24 * 60)) { const k = `cb:${p.id}:${p.nextAt}`; if (!(await isDone(k))) due.push([p, k]); }
+      for (const p of P) if (p.nextType !== 'rdv' && !CLOSED_ST.includes(p.status) && p.nextAt <= now) { const k = `cb:${p.id}:${p.nextAt}`; if (!done.has(k)) due.push([p, k]); }
       if (due.length) {
         const nm = p => p.name || 'une fiche';
         await send(due.length === 1 ? { title: `Rappel : ${nm(due[0][0])}`, body: pick(['C\'est l\'heure de rappeler.', 'Le moment prévu est arrivé.', 'À rappeler maintenant.'], daySeed(day) + hm(now)), tag: 'cb', url: '#today', kind: 'cb' }
@@ -907,61 +956,69 @@ async function pushTick(env, nowMs = Date.now()) {
     }
     // 2. RDV : le matin du jour (à partir de 7 h 30) et 1 h avant
     if (prefs.rdv) {
-      const rdvs = P.filter(p => p.nextType === 'rdv' && p.nextAt && !CLOSED_ST.includes(p.status) && p.nextAt.slice(0, 10) === day).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
-      const later = rdvs.filter(p => p.nextAt > now);
-      if (later.length && min >= 7 * 60 + 30 && min < 12 * 60 && !(await isDone('rdvm:' + day))) {
+      const later = P.filter(p => p.nextType === 'rdv' && !CLOSED_ST.includes(p.status) && p.nextAt.slice(0, 10) === day && p.nextAt > now).sort((a, b) => a.nextAt.localeCompare(b.nextAt));
+      if (later.length && min >= 7 * 60 + 30 && min < 12 * 60 && !done.has('rdvm:' + day)) {
         await send({ title: later.length > 1 ? `${later.length} RDV aujourd'hui` : 'RDV aujourd\'hui', body: later.slice(0, 3).map(p => `${p.name || 'RDV'} à ${fmtH(p.nextAt)}`).join(' · '), tag: 'rdvm', url: '#today', kind: 'rdv' });
         writes.push(log('rdvm:' + day, 0));
       }
       for (const p of later) {
         const diff = hm(p.nextAt) - min, k = `rdvh:${p.id}:${p.nextAt}`;
-        if (diff > 0 && diff <= 65 && !(await isDone(k))) { await send({ title: 'RDV dans 1 h', body: `${p.name || 'Rendez-vous'} à ${fmtH(p.nextAt)}${p.place ? ' · ' + p.place : ''}`, tag: 'rdvh-' + p.id, url: '#today', kind: 'rdv', urgent: true }); writes.push(log(k, 0)); }
+        if (diff > 0 && diff <= 65 && !done.has(k)) {
+          const l2 = [p.rdvPlace, fmtTel((p.phones || [])[0])].filter(Boolean).join(' · ');
+          await send({ title: 'RDV dans 1 h', body: `${p.name || 'Rendez-vous'} à ${fmtH(p.nextAt)}${l2 ? '\n' + l2 : ''}`, tag: 'rdvh-' + p.id, url: '#today', kind: 'rdv', urgent: true }); writes.push(log(k, 0));
+        }
       }
     }
     // 3. Palier franchi (si l'app n'est pas ouverte : sinon la barre de feu le montre déjà)
     if (prefs.tier) {
       const g = [...GOAL_STEPS].reverse().find(x => today >= x);
-      if (g && !(await isDone(`tier:${day}:${g}`))) {
+      if (g && !done.has(`tier:${day}:${g}`)) {
         if (!inApp && capUsed < 3) { await send({ title: pick(MSG.tier, daySeed(day))(g)[0], body: pick(MSG.tier, daySeed(day))(g)[1], tag: 'tier', url: '#home', kind: 'tier' }); capUsed++; writes.push(log(`tier:${day}:${g}`, 1)); }
         else writes.push(log(`tier:${day}:${g}`, 0));
       }
     }
     // 4. Rappel du matin, à l'heure où les appels commencent d'habitude
-    if (prefs.morn && today === 0 && capUsed < 3 && !(await isDone('morn:' + day))) {
-      const firsts = {}; for (const c of C) if (c && c.at && c.outcome !== 'note' && c.outcome !== 'statut') { const k = c.at.slice(0, 10); if (k >= prevDay(day, 28) && k < day) { const m = hm(c.at); if (firsts[k] == null || m < firsts[k]) firsts[k] = m; } }
+    if (prefs.morn && today === 0 && capUsed < 3 && !done.has('morn:' + day)) {
+      const firsts = await firstCalls(env, uid, day);
       const fm = Object.values(firsts).sort((a, b) => a - b), start = fm.length >= 3 ? fm[Math.floor(fm.length / 2)] : 9 * 60;
       // Jour habituel : avec au moins 2 semaines d'historique, seulement les jours de la semaine où il y a eu des appels ; sinon tous sauf le dimanche.
       const wd = new Date(day + 'T12:00:00Z').getUTCDay(), keys = Object.keys(firsts).sort(), long = keys.length && keys[0] <= prevDay(day, 14);
       const usual = long ? keys.some(k => new Date(k + 'T12:00:00Z').getUTCDay() === wd) : wd !== 0;
       if (usual && min >= Math.max(7 * 60, start - 10) && min < start + 90) {
-        const m = pick(MSG.morn, daySeed(day))(name, goal, streak);
+        const m = pick(MSG.morn, daySeed(day))(name, goal, await streakOf(env, uid, day, goalFor));
         await send({ title: m[0], body: m[1], tag: 'morn', url: '#today', kind: 'morn' }); capUsed++; writes.push(log('morn:' + day, 1));
       }
     }
     // 5. Série en danger, le soir
-    if (prefs.streak && streak >= 1 && today < goal && min >= 18 * 60 + 30 && capUsed < 3 && !(await isDone('streak:' + day))) {
-      const m = pick(MSG.streak, daySeed(day))(goal - today, streak);
-      await send({ title: m[0], body: m[1], tag: 'streak', url: '#today', kind: 'streak' }); capUsed++; writes.push(log('streak:' + day, 1));
+    if (prefs.streak && today < goal && min >= 18 * 60 + 30 && capUsed < 3 && !done.has('streak:' + day)) {
+      const streak = await streakOf(env, uid, day, goalFor);
+      if (streak >= 1) {
+        const m = pick(MSG.streak, daySeed(day))(goal - today, streak);
+        await send({ title: m[0], body: m[1], tag: 'streak', url: '#today', kind: 'streak' }); capUsed++; writes.push(log('streak:' + day, 1));
+      }
     }
-    // 6. Équipe (administrateur) : RDV, qualifiés et clients des commerciaux
+    // 6. Équipe (administrateur) : RDV, qualifiés et clients des commerciaux, dans l'ordre où le serveur les a reçus
     if (u.role === 'admin' && prefs.team) {
-      const { results: ev } = await env.DB.prepare(`SELECT r.user_id, r.id, r.data, (SELECT data FROM records m WHERE m.user_id = r.user_id AND m.kind = 'm' AND m.id = 'userName') AS nm, (SELECT email FROM users x WHERE x.id = r.user_id) AS em
-        FROM records r WHERE r.kind = 'c' AND r.deleted = 0 AND r.user_id <> ? AND r.u > ?`).bind(uid, nowMs - 45 * 6e4).all();
-      let teamN = 0;
+      const { results: ev } = await env.DB.prepare(`SELECT e.user_id, e.call_id, r.data, r.deleted, (SELECT data FROM records m WHERE m.user_id = e.user_id AND m.kind = 'm' AND m.id = 'userName') AS nm, x.email AS em,
+          (SELECT data FROM records p WHERE p.user_id = e.user_id AND p.kind = 'p' AND p.id = json_extract(r.data, '$.prospectId')) AS pr
+        FROM team_events e LEFT JOIN records r ON r.user_id = e.user_id AND r.kind = 'c' AND r.id = e.call_id LEFT JOIN users x ON x.id = e.user_id
+        WHERE e.done = 0 AND e.recv > ? ORDER BY e.recv LIMIT ${TEAM_MAX}`).bind(nowMs - TEAM_WAIT_MS).all();
       for (const r of ev) {
-        let c; try { c = JSON.parse(r.data); } catch (e) { continue; }
-        if (!c || !['rdv', 'qualifie', 'client', 'paye'].includes(c.outcome)) continue;
-        const k = `team:${r.user_id}:${r.id}`; if (await isDone(k) || teamN >= 4) continue;
-        let who = ''; try { who = (JSON.parse(r.nm || 'null') || {}).value || ''; } catch (e) {} who = who || (r.em || '').split('@')[0];
-        const pr = await env.DB.prepare("SELECT data FROM records WHERE user_id = ? AND kind = 'p' AND id = ?").bind(r.user_id, c.prospectId || '').first('data');
-        let pn = ''; try { pn = (JSON.parse(pr || 'null') || {}).name || ''; } catch (e) {}
-        const what = { rdv: 'RDV pris', qualifie: 'prospect qualifié', client: 'client signé', paye: 'paiement reçu' }[c.outcome];
-        await send({ title: `${who} : ${what}`, body: pn || 'Voir dans Scoring', tag: 'team-' + r.id, url: '#stats', kind: 'team' }); teamN++; writes.push(log(k, 0));
+        const val = t => { try { return JSON.parse(t || 'null') || {}; } catch (e) { return {}; } };
+        const c = val(r.data), pr = val(r.pr), end = () => writes.push(env.DB.prepare('UPDATE team_events SET done = 1 WHERE user_id = ? AND call_id = ?').bind(r.user_id, r.call_id));
+        if (r.deleted || !TEAM_OUT[c.outcome]) { end(); continue; } // appel effacé ou corrigé entre-temps
+        const who = val(r.nm).value || (r.em || '').split('@')[0];
+        // RDV : la date, le lieu et le numéro du client, comme demandé par Kevin.
+        const rdv = ['rdv', 'qualifie'].includes(c.outcome) && c.nextAt;
+        const l1 = [pr.name || 'Voir dans Scoring', rdv ? fmtWhen(c.nextAt) : ''].filter(Boolean).join(' · ');
+        const l2 = rdv ? [c.place || 'Lieu non indiqué', fmtTel(c.phone || (pr.phones || [])[0])].filter(Boolean).join(' · ') : '';
+        // Envoi raté : la nouvelle reste en attente et repart au passage suivant.
+        if (!await send({ title: `${who} : ${TEAM_OUT[c.outcome]}`, body: l1 + (l2 ? '\n' + l2 : ''), tag: 'team-' + r.call_id, url: '#stats', kind: 'team', ttl: 86400, urgent: c.outcome === 'rdv' })) break;
+        end();
       }
     }
     if (writes.length) await env.DB.batch(writes);
   }
-  await env.DB.prepare('DELETE FROM notif_log WHERE at < ?').bind(nowMs - 21 * 864e5).run();
   return { users: byUser.size, sent };
 }
 
@@ -1065,6 +1122,7 @@ export default {
           env.DB.prepare('DELETE FROM passkeys WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM push_subs WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM notif_log WHERE user_id = ?').bind(user.id),
+          env.DB.prepare('DELETE FROM team_events WHERE user_id = ?').bind(user.id),
           env.DB.prepare('DELETE FROM login_attempts WHERE email = ?').bind(user.email),
           env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id)
         ]);
