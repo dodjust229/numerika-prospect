@@ -13,3 +13,12 @@ binding = "DB"
 database_name = "numerika-prospect"
 # Rempli au déploiement (identifiant de la base, ce n'est pas un secret).
 database_id = "a8bef71f-0a0a-44fd-816d-225612762346"
+
+# v35 : vidéos et voix de la formation (servies aux seuls comptes connectés). Identifiant rempli au déploiement.
+[[kv_namespaces]]
+binding = "MEDIA"
+id = "A_REMPLIR_AU_DEPLOIEMENT"
+
+# v35 : correction des réponses écrites du petit test (Workers AI, quota gratuit par jour).
+[ai]
+binding = "AI"

@@ -346,3 +346,13 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Suppression : un commercial ne peut plus supprimer son compte (403) ni voir « Tout effacer ». L'administrateur garde ce droit.
 - Ordre de publication : d'abord la base (`migrations-007.sql`, ajouts seulement), ensuite le serveur, enfin l'app. Retour : remettre le serveur précédent ; la base peut rester telle quelle.
 - Tests en local (workerd et D1, données inventées) : règles et notifications 35/35, ancien contre nouveau 16/16, app 9/9. Pas vu : vrai téléphone.
+
+## v35 : formation d'entrée, accès automatique, envoi de fiches
+
+- **Parcours** (`formation.js`, `formation.css`) : Alexa, cinq vidéos, une question après chacune, petit test de 10 situations (8 pour réussir), puis l'app s'ouvre seule. Raté : les vidéos concernées à revoir, une autre série. Hors connexion : les réponses attendent sur le téléphone. App relancée en plein test : elle reprend.
+- **Verrou côté serveur** (`worker/src/formation.js`) : tant que l'accès n'est pas ouvert, la synchronisation, les médias et le trafic répondent 403. Le téléphone ne fait que montrer l'écran.
+- **Questions et réponses** : seulement dans la base (`training_questions`), corrigeables sans republier l'app. Jamais dans ce dépôt, qui est public.
+- **Réponses écrites** : corrigées par Workers AI (trois points, deux suffisent). En panne, réponses prêtes à choisir.
+- **Équipe** : suivi, formation exigée, petit test exigé, accès ouvert ou bloqué, dispense, passages avec les erreurs, interrupteur pour les nouveaux comptes.
+- **Envoyer des fiches** (`worker/src/envoi.js`) : fichier JSON ou CSV vers un commercial, doublons écartés, envoi retirable (les fiches appelées ou modifiées restent).
+- **Publication, dans l'ordre** : `migrations-008.sql` (avant le serveur, sinon plus personne ne se connecte), questions et réglages dans la base, vidéos et voix dans le stockage `MEDIA`, serveur avec les liaisons `AI` et `MEDIA`, puis l'app. L'interrupteur reste éteint jusqu'à la fin : rien ne change pour les comptes existants.
