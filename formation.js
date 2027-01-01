@@ -42,7 +42,7 @@
   /* ---------- Serveur ---------- */
   const recoit = e => { D = e; NPFormation.poids = Object.fromEntries(e.videos.map(v => [v.f, v.o])); if (!apercu) NPSync.setAccess(e.access); garde(); };
   async function charge() {
-    try { recoit(await X().etat()); menage(); return true; }
+    try { recoit(await X().etat()); if (T && T.id && !T.fini && T.id !== D.encours) { T = null; garde(); } menage(); return true; } // le serveur fait foi : un test remis à zéro ou déjà noté n'est pas repris
     catch (e) { if (!D) va({ s: 'coupe', dit: net(e) ? RESEAU : e.message }); return false; }
   }
   // Les réponses touchées partent en arrière-plan ; ce qui ne part pas attend le réseau.
@@ -69,7 +69,7 @@
     if (!apercu && D.access === 'ouvert') return entre();
     if (T && T.fini) return va({ s: T.fini.reussi ? 'reussite' : 'echec' });
     if (D.bilan && !T) return va({ s: 'echec', revu: true });
-    va({ s: !D.vus && !E.vu && !D.encours ? 'accueil' : 'parcours' });
+    va({ s: !D.vus && !E.vu && !D.encours && !T ? 'accueil' : 'parcours' });
     dAvance(D.voix && D.voix.accueil); if (D.vus < nv() && exigeV()) dAvance(D.videos[D.vus].f);
   }
 
@@ -87,10 +87,10 @@
         `<button class="f-btn p" data-f="ecouter">Écouter Alexa</button><button class="f-lien" data-f="parcours">Commencer sans le son</button>`];
     },
     parcours() {
-      const n = D.vus, V = exigeV(), et = (i, t, s, ico) => { const f = i < n || (i === nv() && D.reussi), ici = !f && (i === n || (i === nv() && !V)); return `<li class="${f ? 'fait' : ici ? 'ici' : 'ferme'}"><i>${f ? '✓' : ico}</i><div><b>${h(t)}</b><small>${f ? 'Réussi' : ici ? s : 'Fermé'}</small></div></li>`; };
+      const n = D.vus, V = exigeV(), enc = !!(D.encours || (T && T.id && !T.fini)), et = (i, t, s, ico) => { const f = i < n || (i === nv() && D.reussi), ici = !f && (i === n || (i === nv() && !V)); return `<li class="${f ? 'fait' : ici ? 'ici' : 'ferme'}"><i>${f ? '✓' : ico}</i><div><b>${h(t)}</b><small>${f ? 'Réussi' : ici ? s : 'Fermé'}</small></div></li>`; };
       const fini = !V || n >= nv();
       return [`<h1>Ton parcours</h1><ol class="f-fil">${V ? D.videos.map((v, i) => et(i, v.t, `Vidéo de ${duree(v.d)} et une question`, i + 1)).join('') : ''}${exigeT() ? et(nv(), 'Le petit test', `${D.nb} situations, ${D.seuil} pour réussir`, V ? nv() + 1 : 1) : ''}<li class="ferme"><i>◎</i><div><b>Pulse Work</b><small>Fermé</small></div></li></ol>`,
-        (fini ? `<button class="f-btn p" data-f="${D.encours ? 'go' : 'test'}">${D.encours ? 'Reprendre le petit test' : 'Passer le petit test'}</button>` : `<button class="f-btn p" data-f="video" data-v="${n}">Regarder « ${h(D.videos[n].t)} »</button>`) + (apercu && (n || D.encours || D.reussi) ? '<button class="f-lien" data-f="zero">Recommencer au début</button>' : '')];
+        (fini ? `<button class="f-btn p" data-f="${enc ? 'go' : 'test'}">${enc ? 'Reprendre le petit test' : 'Passer le petit test'}</button>` : `<button class="f-btn p" data-f="video" data-v="${n}">Regarder « ${h(D.videos[n].t)} »</button>`) + (apercu && (n || D.encours || D.reussi) ? '<button class="f-lien" data-f="zero">Recommencer au début</button>' : '')];
     },
     video() {
       const v = D.videos[E.v];

@@ -42,7 +42,7 @@ async function etat(env, uid, c) {
   const revoir = parse(p.revoir, []), qs = await questions(env, 'quiz');
   const quiz = c.videos.map((_, i) => { const l = qs.filter(q => q.pos === i + 1), q = l.find(x => x.serie === (revoir.includes(i + 1) ? 1 : 0)) || l[0]; return q ? { id: q.id, q: q.q, o: q.o, ...(q.c ? { c: q.c } : {}) } : null; });
   return { access: await acces(env, u), video: !!u.must_train, test: !!u.must_test, vus: p.vus, revoir, echecs: p.echecs, reussi: !!p.passed_at, note: p.note, nb: NB, seuil: SEUIL,
-    videos: c.videos, voix: c.voix, acc: c.acc, quiz, encours: !!(last && !last.finished_at), ...(last && last.finished_at && !p.passed_at && p.echecs ? { bilan: await bilan(env, last) } : {}) };
+    videos: c.videos, voix: c.voix, acc: c.acc, quiz, encours: last && !last.finished_at ? last.id : null, ...(last && last.finished_at && !p.passed_at && p.echecs ? { bilan: await bilan(env, last) } : {}) };
 }
 
 /* ---------- Petit test ---------- */
