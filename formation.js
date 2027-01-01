@@ -236,7 +236,7 @@
     document.body.appendChild(el); document.body.classList.add('en-formation'); if (window.NPGlobe && NPGlobe.pause) NPGlobe.pause(true);
     if (voir) history.pushState({ formation: 1 }, '', location.hash);
     if (D) depart(); else rend();
-    charge().then(ok => { if (ok && el && (E.s === 'charge' || (!T && ['accueil', 'parcours', 'bloque', 'echec'].includes(E.s)))) depart(); });
+    charge().then(ok => { if (ok && el && T && T.id) envoie().catch(() => {}); if (ok && el && (E.s === 'charge' || (!T && ['accueil', 'parcours', 'bloque', 'echec'].includes(E.s)))) depart(); });
     if (!voir) poll = setInterval(verifie, 60000);
   }
   // Kevin a ouvert l'accès (ou l'a fermé) pendant que la personne regarde l'écran.
