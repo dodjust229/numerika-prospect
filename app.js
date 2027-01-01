@@ -1051,9 +1051,14 @@ const actions = {
   teamout(t) { teamOut(t.dataset.id); },
   teamstate(t) { teamState(t.dataset.id); },
   teamname(t) { openTeamName(t.dataset.id); },
+  teamsend(t) { sendTo = t.dataset.id; const fi = $('#fileInput'); fi.value = ''; fi.click(); },
+  teamundo(t) { undoSend(t.dataset.id, t.dataset.lot, +t.dataset.n); },
+  teamaccess(t) { teamAccess(t.dataset.id, t.dataset.v); },
+  teamredo(t) { teamRedo(t.dataset.id); },
+  trvoir() { NPFormation.voir(); },
   waedit(t) { openWaEdit(t.dataset.id); },
   geo: () => useGeo(true),
-  import: () => { const fi = $('#fileInput'); fi.value = ''; fi.click(); },
+  import: () => { sendTo = null; const fi = $('#fileInput'); fi.value = ''; fi.click(); },
   addp: () => openEdit(null),
   template: () => download('modele-import-prospects.csv', TEMPLATE_CSV, 'text/csv;charset=utf-8'),
   async paste() { try { const t = await navigator.clipboard.readText(); S.whoQuery = t.trim(); render(); } catch (e) { toast('Appuie longuement dans la case et choisis « Coller ».'); } },
@@ -1853,21 +1858,26 @@ function mapRow(r) {
 $('#fileInput').onchange = async e => {
   const file = e.target.files[0]; if (!file) return;
   const text = await file.text();
-  try { await handleImportText(text, file.name); } catch (err) { toast('Fichier illisible : ' + err.message); }
+  try { await (sendTo ? prepSend(sendTo, text, file.name) : handleImportText(text, file.name)); } catch (err) { toast('Fichier illisible : ' + err.message); }
 };
-async function handleImportText(text, name) {
+// Fichier JSON ou CSV → lignes prêtes ; « backup » si c'est une sauvegarde complète.
+function readProspects(text) {
   let rows, defDomain = '';
   const trimmed = text.replace(/^\uFEFF/, '').trim();
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
     const j = JSON.parse(trimmed);
-    if (j.format === 'numerika-backup') return restoreBackup(j);
+    if (j.format === 'numerika-backup') return { backup: j };
     rows = Array.isArray(j) ? j : (j.prospects || []);
     defDomain = j.domaine || j.domain || '';
   } else rows = parseCSV(text);
-  const mapped = rows.map(r => {
+  return { defDomain, mapped: rows.map(r => {
     if (r && Array.isArray(r.telephones)) r = { ...r, telephone: r.telephones.join(' / ') };
     return mapRow(r);
-  }).filter(r => r.name || r.phones.length);
+  }).filter(r => r.name || r.phones.length) };
+}
+async function handleImportText(text, name) {
+  const { backup, mapped, defDomain } = readProspects(text);
+  if (backup) return restoreBackup(backup);
   if (!mapped.length) { toast('Aucune ligne exploitable dans ce fichier'); return; }
   const noDom = mapped.filter(r => !r.domain).length;
   const existing = mapped.filter(r => findDup(r, r.domain || defDomain)).length;
@@ -2248,7 +2258,10 @@ async function loadTeamScore() {
 }
 function teamCard() {
   return `<h2>Équipe</h2><div class="card set-card"><div id="teamList"><div class="note" style="padding:12px">…</div></div>
-    <button class="set-row" data-act="teamadd"><span><b>＋ Ajouter un compte</b></span></button></div>`;
+    <button class="set-row" data-act="teamadd"><span><b>＋ Ajouter un compte</b></span></button></div>
+    <h2>Formation</h2><div class="card set-card">
+      <label class="set-row toggle"><span><b>Exigée pour les nouveaux comptes</b></span><input type="checkbox" id="trOn" disabled></label>
+      <button class="set-row" data-act="trvoir"><span><b>Voir la formation</b></span><i class="chev">›</i></button></div>`;
 }
 async function loadTeam() {
   const box = $('#teamList'); if (!box) return;
@@ -2256,13 +2269,108 @@ async function loadTeam() {
   if (!$('#teamList')) return;
   teamMail = !!d.mail;
   teamUsers = d.users;
-  const sub = u => esc(u.email) + (u.disabled ? ' · désactivé' : u.lastSeen ? ' · vu ' + fmtWhen(localISO(new Date(u.lastSeen))) : (u.role === 'admin' ? '' : ' · jamais connecté'));
+  const tr = $('#trOn'); if (tr) { tr.checked = !!d.formation; tr.disabled = false; tr.onchange = () => trainSwitch(tr); }
+  const sub = u => (trainLine(u) ? esc(trainLine(u)) + ' · ' : '') + esc(u.email) + (u.disabled ? ' · désactivé' : u.lastSeen ? ' · vu ' + fmtWhen(localISO(new Date(u.lastSeen))) : (u.role === 'admin' ? '' : ' · jamais connecté'));
   box.innerHTML = d.users.map(u => u.role === 'admin'
     ? `<div class="set-row"><span><b>${esc(who(u))} · Admin</b><small>${sub(u)}</small></span></div>`
     : `<button class="set-row${u.disabled ? ' off' : ''}" data-act="teamopen" data-id="${esc(u.id)}" data-lp="mb"><span><b>${esc(who(u))}</b><small>${sub(u)}</small></span><i class="chev">›</i></button>`).join('');
 }
 const genPass = () => { const a = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint32Array(12); crypto.getRandomValues(b); return [...b].map(x => a[x % a.length]).join(''); };
 let teamMail = false, teamUsers = [];
+/* ---------- Formation d'un commercial (administrateur, v35) ---------- */
+// Une ligne sur son parcours ; rien pour un compte d'avant la formation, resté ouvert.
+function trainLine(u) {
+  const f = u.f; if (!f) return '';
+  if (f.access === 'bloque') return 'Accès bloqué';
+  if (f.reussi) return 'Formé' + (f.note == null ? '' : ` · ${f.note} sur 10`);
+  if (f.access === 'formation') return f.echecs ? `Petit test raté ${f.echecs} fois` : f.vus ? `En formation · ${f.vus} vidéo${f.vus > 1 ? 's' : ''} vue${f.vus > 1 ? 's' : ''}` : 'En formation';
+  return f.vus || f.echecs ? 'Dispensé' : '';
+}
+const netMsg = e => e.code === 'net' ? 'Hors ligne' : e.message;
+async function trainSwitch(box) {
+  const on = box.checked; box.disabled = true;
+  try { await NPSync.admin.training({ on }); toast(on ? 'Formation exigée ✓' : 'Formation retirée'); } catch (e) { box.checked = !on; toast(netMsg(e)); }
+  box.disabled = false;
+}
+function trainBlock(u) {
+  const f = u.f; if (!f) return ''; const id = esc(u.id), on = (v, t) => `<button class="${f.access === v ? 'on' : ''}" data-act="teamaccess" data-id="${id}" data-v="${v}" aria-pressed="${f.access === v}">${t}</button>`;
+  return `<div class="mb-form"><h2>Formation</h2><div class="sh-sub">${esc(trainLine(u) || 'Accès ouvert')}</div>
+    <div class="seg scope">${on('formation', 'En formation')}${on('ouvert', 'Ouvert')}${on('bloque', 'Bloqué')}</div>
+    ${f.access === 'formation' ? `<div class="card set-card"><label class="set-row toggle"><span><b>Vidéos exigées</b></span><input type="checkbox" data-tr="video" ${f.video ? 'checked' : ''}></label>
+      <label class="set-row toggle"><span><b>Petit test exigé</b></span><input type="checkbox" data-tr="test" ${f.test ? 'checked' : ''}></label></div>` : ''}
+    <div id="mbTries"></div>
+    ${f.vus || f.reussi || f.echecs ? `<button class="btn block" data-act="teamredo" data-id="${id}">Refaire toute la formation</button>` : ''}</div>`;
+}
+function drawTrain(u) {
+  const box = $('#mbTrain'); if (!box) return; box.innerHTML = trainBlock(u);
+  box.querySelectorAll('[data-tr]').forEach(x => { x.onchange = async () => {
+    try { u.f = (await NPSync.admin.training({ id: u.id, [x.dataset.tr]: x.checked })).f; if (u.f.access === 'ouvert') toast(`Accès ouvert à ${who(u)} ✓`); } catch (e) { toast(netMsg(e)); }
+    drawTrain(u);
+  }; });
+  if (u.f && u.f.note != null) NPSync.admin.essais(u.id).then(d => {
+    const t = $('#mbTries'); if (!t || !d.essais.length) return;
+    t.innerHTML = d.essais.map((a, i) => `<details class="try" ${i ? '' : 'open'}><summary><b>${a.note} sur 10</b><small>${fmtWhen(localISO(new Date(a.at)))}</small></summary>${a.erreurs.map(x => `<div class="err"><b>${esc(x.q)}</b>${x.t ? `<small>« ${esc(x.t)} »</small>` : ''}</div>`).join('') || '<div class="err"><small>Aucune erreur</small></div>'}</details>`).join('');
+  }).catch(() => {});
+}
+async function teamAccess(id, v) {
+  const u = teamUsers.find(x => x.id === id); if (!u || u.f.access === v) return;
+  const q = v === 'bloque' ? `Bloquer l'accès de ${who(u)} ? Ses fiches sont gardées.` : v === 'formation' ? `Mettre ${who(u)} en formation ? Son accès s'ouvre après le petit test. Ses fiches sont gardées.` : u.f.access === 'formation' ? `Dispenser ${who(u)} de formation ? Son accès s'ouvre tout de suite.` : '';
+  if (q && !await NPPrefs.ask(q)) return;
+  try { u.f = (await NPSync.admin.training({ id, access: v, ...(v === 'formation' && u.f.reussi ? { recommencer: true } : {}) })).f; toast(v === 'bloque' ? 'Accès bloqué' : u.f.access === 'ouvert' ? 'Accès ouvert ✓' : 'En formation ✓'); drawTrain(u); loadTeam(); } catch (e) { toast(netMsg(e)); }
+}
+async function teamRedo(id) {
+  const u = teamUsers.find(x => x.id === id); if (!u || !await NPPrefs.ask(`${who(u)} refait toute la formation ? Son accès s'ouvre de nouveau après le petit test.`)) return;
+  try { u.f = (await NPSync.admin.training({ id, recommencer: true, access: 'formation' })).f; toast('En formation ✓'); drawTrain(u); loadTeam(); } catch (e) { toast(netMsg(e)); }
+}
+
+/* ---------- Envoyer des fiches à un commercial (administrateur, v35) ---------- */
+let sendTo = null;
+async function prepSend(id, text, file) {
+  const u = teamUsers.find(x => x.id === id); if (!u) return;
+  const { backup, mapped, defDomain } = readProspects(text);
+  if (backup || !mapped.length) { toast(backup ? 'Ce fichier est une sauvegarde, pas une liste de prospects' : 'Aucune ligne exploitable dans ce fichier'); return; }
+  mapped.forEach(r => { r.domain = r.domain || defDomain; });
+  if (!mapped.some(r => !r.domain)) return checkSend(u, mapped, file);
+  openSheet(`<div class="sh-title">Envoyer à ${esc(who(u))}</div><div class="sh-sub">${esc(file)}</div>
+    <div class="field"><label for="snDom">Niche</label><input id="snDom" list="domList" placeholder="Ex. Immobilier" autocomplete="off">
+      <datalist id="domList">${S.domains.map(d => `<option value="${esc(d)}">`).join('')}</datalist></div>
+    <button class="btn primary block" id="snNext">Continuer</button><button class="btn ghost block" data-close>Annuler</button>`);
+  $('#snNext').onclick = () => { const dom = $('#snDom').value.trim(); if (!dom) { toast('Indique une niche'); return; } checkSend(u, mapped.map(r => ({ ...r, domain: r.domain || dom })), file); };
+}
+async function checkSend(u, rows, file) {
+  const marks = r => r.phones.length ? r.phones.map(p => `${r.domain}|${phoneKey(p)}`) : [`${r.domain}|n:${r.name.replace(/[A-Z]/g, c => c.toLowerCase())}`]; // même règle que le serveur
+  const seen = new Set(), uniq = rows.filter(r => { const m = marks(r); if (m.some(x => seen.has(x))) return false; m.forEach(x => seen.add(x)); return true; });
+  openSheet(`<div class="sh-title">Envoyer à ${esc(who(u))}</div><div class="sh-sub">${esc(file)}</div><div id="snBody"><div class="note" style="padding:12px 0">…</div></div>`);
+  let c; try { c = await NPSync.admin.envoi({ id: u.id, verifier: { reperes: [...seen].slice(0, 15000), cles: [...new Set(uniq.flatMap(r => r.phones.map(phoneKey)))] } }); } catch (e) { const b = $('#snBody'); if (b) b.innerHTML = `<div class="note">${esc(netMsg(e))}</div>`; return; }
+  const box = $('#snBody'); if (!box) return;
+  const has = new Set(c.deja), news = uniq.filter(r => !marks(r).some(x => has.has(x))), other = news.filter(r => r.phones.some(p => c.ailleurs[phoneKey(p)])), names = [...new Set(other.flatMap(r => r.phones.map(p => c.ailleurs[phoneKey(p)]).filter(Boolean)))].map(i => teamUsers.find(x => x.id === i)).filter(Boolean).map(who);
+  const line = (t, n) => n ? `<dt>${t}</dt><dd>${n}</dd>` : '', doms = [...new Set(rows.map(r => r.domain))];
+  box.innerHTML = `<dl class="kv"><dt>Niche</dt><dd>${esc(doms.join(', '))}</dd><dt>Nouvelles fiches</dt><dd>${news.length}</dd>${line(`Déjà chez ${esc(who(u))}`, uniq.length - news.length)}${line('En double dans le fichier', rows.length - uniq.length)}${line('Sans numéro', news.filter(r => !r.phones.length).length)}${line(`Déjà chez ${esc(names.join(', ') || 'un autre commercial')}`, other.length)}</dl>
+    ${other.length ? `<div class="card set-card"><label class="set-row toggle"><span><b>Envoyer aussi ces ${other.length} fiche${other.length > 1 ? 's' : ''}</b></span><input type="checkbox" id="snAll"></label></div>` : ''}
+    <button class="btn primary block" style="margin-top:14px" id="snGo"></button><button class="btn ghost block" data-close>Annuler</button>`;
+  const go = $('#snGo'), pick = () => ($('#snAll') && !$('#snAll').checked ? news.filter(r => !other.includes(r)) : news), label = () => { const n = pick().length; go.textContent = n ? `Envoyer ${n} fiche${n > 1 ? 's' : ''}` : 'Aucune nouvelle fiche'; go.disabled = !n; };
+  if ($('#snAll')) $('#snAll').onchange = label; label();
+  const lot = uid() + '-' + uid(), at = localISO(new Date()); let list = null, sent = 0, added = 0;
+  go.onclick = async () => {
+    if (!list) list = pick().map(r => ({ id: uid(), ...r, num: undefined })); go.disabled = true; if ($('#snAll')) $('#snAll').disabled = true;
+    try {
+      while (sent < list.length) { // par paquets ; coupé en route, le même envoi reprend où il en était
+        let n = 0, size = 0; const part = []; while (sent + n < list.length && n < 300 && (!n || size < 600000)) { const f = list[sent + n]; size += JSON.stringify(f).length; part.push(f); n++; }
+        go.textContent = `Envoi… ${sent} sur ${list.length}`; added += (await NPSync.admin.envoi({ id: u.id, lot, at, fiches: part })).ajoutees; sent += n;
+      }
+      toast(`${added} fiche${added > 1 ? 's' : ''} envoyée${added > 1 ? 's' : ''} à ${who(u)} ✓`); if (go.isConnected) openMember(u.id);
+    } catch (e) { toast(netMsg(e)); go.textContent = sent ? `Reprendre, ${sent} sur ${list.length}` : 'Réessayer'; go.disabled = false; }
+  };
+}
+function sendsBlock(u, ps) { // les envois faits, du plus récent au plus ancien
+  const lots = {}; ps.forEach(p => { if (p.lot) { const l = lots[p.lot] = lots[p.lot] || { at: p.lotAt, n: 0, doms: new Set() }; l.n++; l.doms.add(p.domain); } });
+  const l = Object.entries(lots).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, 8); if (!l.length) return '';
+  return `<div class="card set-card mb-lots">${l.map(([k, x]) => `<div class="set-row static"><span><b>${x.n} fiche${x.n > 1 ? 's' : ''} · ${esc([...x.doms].join(', '))}</b><small>${fmtWhen(x.at)}</small></span><button class="btn small" data-act="teamundo" data-id="${esc(u.id)}" data-lot="${esc(k)}" data-n="${x.n}">Retirer</button></div>`).join('')}</div>`;
+}
+async function undoSend(id, lot, n) {
+  const u = teamUsers.find(x => x.id === id); if (!u || !await NPPrefs.ask(`Retirer ces ${n} fiches à ${who(u)} ? Celles déjà appelées ou modifiées restent.`)) return;
+  try { const r = await NPSync.admin.retirer(id, lot); toast(`${r.retirees} retirée${r.retirees > 1 ? 's' : ''}${r.gardees ? `, ${r.gardees} gardée${r.gardees > 1 ? 's' : ''}` : ''}`); openMember(id); } catch (e) { toast(netMsg(e)); }
+}
 // Fiche d'un commercial (administrateur) : ses chiffres, ses fiches en lecture seule, et la gestion du compte.
 async function openMember(id) {
   const u = teamUsers.find(x => x.id === id); if (!u) return;
@@ -2275,6 +2383,8 @@ async function openMember(id) {
   box.innerHTML = `<div class="mb-stats">
       <div><b>${d.prospects.length}</b><small>fiches</small></div><div><b>${cs.filter(c => String(c.at).slice(0, 10) === today).length}</b><small>appels aujourd'hui</small></div>
       <div><b>${n(['qualifie', 'rdvev', 'rdv'])}</b><small>RDV et qualifiés</small></div><div><b>${n(['client', 'paye'])}</b><small>clients</small></div></div>
+    <button class="btn primary block" data-act="teamsend" data-id="${esc(id)}">Envoyer des fiches</button>${sendsBlock(u, d.prospects)}
+    <div id="mbTrain"></div>
     <div class="list mb-list">${ps.slice(0, 60).map(p => `<div class="mb-row"><span><b>${esc(p.name || '—')}</b><small>${esc(p.domain || '')}${p.city ? ' · ' + esc(p.city) : ''}</small></span>${badge(p.status)}</div>`).join('') || '<div class="empty">Aucune fiche</div>'}</div>
     ${ps.length > 60 ? `<div class="note" style="text-align:center">+ ${ps.length - 60}</div>` : ''}
     <div class="mb-acts">
@@ -2284,6 +2394,7 @@ async function openMember(id) {
       <button class="btn block" data-act="teamout" data-id="${esc(id)}">Déconnecter de tous ses appareils</button>
       <button class="btn block ${u.disabled ? '' : 'danger'}" data-act="teamstate" data-id="${esc(id)}">${u.disabled ? 'Réactiver le compte' : 'Désactiver le compte'}</button>
     </div>`;
+  drawTrain(u);
 }
 async function teamOut(id) {
   const u = teamUsers.find(x => x.id === id); if (!u || !await NPPrefs.ask(`Déconnecter ${who(u)} de tous ses appareils ?`)) return;
