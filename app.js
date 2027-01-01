@@ -984,7 +984,7 @@ function viewData() {
     ${dupGroups().length ? `<div class="card"><button class="btn block" data-act="merge">Fusionner les doublons (${dupGroups().reduce((a, g) => a + g.length - 1, 0)})</button></div>` : ''}
     ${canWipe() ? `<h2>Zone sensible</h2>
     <div class="card"><button class="btn danger block" data-act="wipe">Tout effacer sur ce téléphone</button></div>` : ''}
-    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v34 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
+    <div class="note" style="text-align:center;margin:18px 0">Pulse Work · v35 · ${S.prospects.length} prospects · ${S.calls.length} appels notés</div>`;
 }
 
 /* ---------- Liaisons ---------- */
@@ -2380,7 +2380,7 @@ function openTeamPass(id, email) {
   else { render(); afterEnter = null; salut(boot, due, () => enterApp('home')); } // première ouverture du jour : l'accueil
   if ('serviceWorker' in navigator) {
     // Appui sur une notification : l'app déjà ouverte va à l'écran concerné.
-    navigator.serviceWorker.addEventListener('message', e => { const t = e.data && typeof e.data.goto === 'string' ? e.data.goto.replace('#', '') : ''; if (TABS.includes(t) && !isLocked() && entered) { S.tab = t; history.pushState({ tab: t }, '', '#' + t); render(); window.scrollTo(0, 0); } });
+    navigator.serviceWorker.addEventListener('message', e => { const t = e.data && typeof e.data.goto === 'string' ? e.data.goto.replace('#', '') : ''; if (TABS.includes(t) && !isLocked() && !enFormation() && entered) { S.tab = t; history.pushState({ tab: t }, '', '#' + t); render(); window.scrollTo(0, 0); } });
     // Une nouvelle version prend la main : on recharge une fois pour l'afficher.
     let reloaded = false; const hadCtrl = !!navigator.serviceWorker.controller;
     // Jamais en plein travail : tout de suite si l'espace n'est pas encore ouvert, sinon dès que l'app passe en arrière-plan.

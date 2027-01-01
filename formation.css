@@ -1,7 +1,7 @@
 /* Pulse Work · formation d'entrée (écran plein, sous les feuilles et le verrou de l'app) */
 .formation{--f-carte:rgba(24,44,78,.62);--f-trait:rgba(160,200,255,.16);--f-txt:#eaf2ff;--f-doux:#a3b4d2;--f-cyan:#38d9f5;--f-clair:#9ff3ff;--f-encre:#03121f;--f-vert:#62c792;--f-rouge:#e5747e;
   position:fixed;inset:0;z-index:49;display:flex;justify-content:center;color:var(--f-txt);font:16px/1.5 var(--font);background:radial-gradient(90% 60% at 50% 26%,#12305a 0,#071226 58%,#02060f 100%) #02060f}
-body.en-formation{overflow:hidden}body.en-formation #app{visibility:hidden}
+body.en-formation{overflow:hidden}body.en-formation .toast{bottom:auto;top:calc(72px + env(safe-area-inset-top));z-index:61}body.en-formation #app{visibility:hidden}
 .formation *{min-width:0}
 .formation h1,.formation h2,.formation p,.formation ol,.formation ul{margin:0;padding:0;text-transform:none;letter-spacing:normal;color:inherit}
 .f-tel{width:100%;max-width:460px;height:100%;display:flex;flex-direction:column;overflow:hidden}
