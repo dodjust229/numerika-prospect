@@ -347,7 +347,7 @@ Demande de Kevin : sa tarification dans l'app (PDF « Grille tarifaire, sites we
 - Ordre de publication : d'abord la base (`migrations-007.sql`, ajouts seulement), ensuite le serveur, enfin l'app. Retour : remettre le serveur précédent ; la base peut rester telle quelle.
 - Tests en local (workerd et D1, données inventées) : règles et notifications 35/35, ancien contre nouveau 16/16, app 9/9. Pas vu : vrai téléphone.
 
-## v35 : formation d'entrée, accès automatique, envoi de fiches
+## v35 (1er janv. 2027, cache v42, pas encore publiée) : formation d'entrée, accès automatique, envoi de fiches
 
 - **Parcours** (`formation.js`, `formation.css`) : Alexa, cinq vidéos, une question après chacune, petit test de 10 situations (8 pour réussir), puis l'app s'ouvre seule. Raté : les vidéos concernées à revoir, une autre série. Hors connexion : les réponses attendent sur le téléphone. App relancée en plein test : elle reprend.
 - **Verrou côté serveur** (`worker/src/formation.js`) : tant que l'accès n'est pas ouvert, la synchronisation, les médias et le trafic répondent 403. Le téléphone ne fait que montrer l'écran.
