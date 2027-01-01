@@ -2295,7 +2295,7 @@ async function trainSwitch(box) {
 function trainBlock(u) {
   const f = u.f; if (!f) return ''; const id = esc(u.id), on = (v, t) => `<button class="${f.access === v ? 'on' : ''}" data-act="teamaccess" data-id="${id}" data-v="${v}" aria-pressed="${f.access === v}">${t}</button>`;
   return `<div class="mb-form"><h2>Formation</h2><div class="sh-sub">${esc(trainLine(u) || 'Accès ouvert')}</div>
-    <div class="seg scope">${on('formation', 'En formation')}${on('ouvert', 'Ouvert')}${on('bloque', 'Bloqué')}</div>
+    <div class="seg scope">${on('formation', 'Formation')}${on('ouvert', 'Ouvert')}${on('bloque', 'Bloqué')}</div>
     ${f.access === 'formation' ? `<div class="card set-card"><label class="set-row toggle"><span><b>Vidéos exigées</b></span><input type="checkbox" data-tr="video" ${f.video ? 'checked' : ''}></label>
       <label class="set-row toggle"><span><b>Petit test exigé</b></span><input type="checkbox" data-tr="test" ${f.test ? 'checked' : ''}></label></div>` : ''}
     <div id="mbTries"></div>
