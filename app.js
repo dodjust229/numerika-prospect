@@ -954,7 +954,7 @@ function viewSettings() {
       <div class="field" style="margin:0"><label for="profBoss">WhatsApp du responsable (pour les rapports)</label><input id="profBoss" type="tel" value="${S.bossPhone ? esc(fmtPhone(S.bossPhone)) : ''}" placeholder="01 97 00 00 00"></div>
       <button class="btn primary block" data-act="saveprofile">Enregistrer</button>
     </div>
-    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v31</div>`;
+    <div class="note" style="text-align:center;margin:22px 0 8px">Pulse Work · v35</div>`;
 }
 function viewData() {
   const lb = S.lastBackup ? fmtWhen(S.lastBackup) : 'jamais';

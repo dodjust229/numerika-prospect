@@ -106,7 +106,7 @@
     question() {
       const q = T.q[E.i], n = q.n, r = E.corr, tete = `<div class="f-ticks" role="img" aria-label="Situation ${n} sur ${T.q.length}">${T.q.map((_, i) => `<i class="${i === E.i ? 'on' : faite(i + 1) ? 'ok' : ''}"></i>`).join('')}</div><div class="f-croq"><svg viewBox="0 52 360 192" aria-hidden="true">${q.im}</svg></div><p class="f-q">${h(q.q)}</p>`;
       const choix = (o, mot) => o.map((x, i) => `<button class="f-rep ${mot ? 'mot' : ''} ${E.pick === i ? 'on' : ''}" data-f="touche" data-i="${i}" aria-pressed="${E.pick === i}"><u>${L[i]}</u><span>${mot ? '«\u00a0' + h(x) + '\u00a0»' : h(x)}${!mot && q.s && q.s[i] ? `<small>${h(q.s[i])}</small>` : ''}</span></button>`).join('');
-      const val = `<button class="f-btn p" data-f="valider" ${E.pick == null ? 'disabled' : ''}>Valider</button>`, suiv = '<button class="f-btn p" data-f="suivante">Situation suivante</button>';
+      const val = `<button class="f-btn p" data-f="valider" ${E.pick == null ? 'disabled' : ''}>Valider</button>`, suiv = `<button class="f-btn p" data-f="suivante">${T.q.every(x => x.n === n || faite(x.n)) ? 'Voir mon résultat' : 'Situation suivante'}</button>`;
       let c = '', b = '';
       if (r === 'hors') { c = `<p class="f-dit" role="status">${h(HORS)}</p>`; b = suiv; }
       else if (r && r.panne) { c = `<p class="f-dit" role="status">${h(PANNE)}</p>` + choix(r.o, 1); b = val; }
